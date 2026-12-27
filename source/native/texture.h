@@ -11,5 +11,8 @@ bool native_texture_read_limit(FILE *file,C3D_Tex *tex,unsigned limit,bool relig
 bool native_texture_upgrade(FILE *file,C3D_Tex *tex,size_t bytes);
 size_t native_detail_reserve(size_t bytes);
 void native_detail_release(void);
+// Every draw binds through here, so the mip filter follows the view: see native_texture_blend_mips.
+void native_texture_bind(int unit,C3D_Tex *tex);
+void native_texture_blend_mips(bool blend);
 void native_world_texture_delete(C3D_Tex *tex);
 #endif

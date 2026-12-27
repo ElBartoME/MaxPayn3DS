@@ -1016,7 +1016,7 @@ void actor_draw(const Animation *a,unsigned instance,bool unarmed,const C3D_Mtx 
                 }else soft|=1u<<i;
                 C3D_AlphaTest(true,GPU_EQUAL,255);
             }
-            C3D_TexBind(0,selected[i]);C3D_DrawElements(GPU_TRIANGLES,r->counts[i],C3D_UNSIGNED_SHORT,r->indices+first);
+            native_texture_bind(0,selected[i]);C3D_DrawElements(GPU_TRIANGLES,r->counts[i],C3D_UNSIGNED_SHORT,r->indices+first);
             if(alpha)C3D_AlphaTest(true,GPU_GREATER,63);
         }
         first+=r->counts[i];
@@ -1026,7 +1026,7 @@ void actor_draw(const Animation *a,unsigned instance,bool unarmed,const C3D_Mtx 
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
     first=0;
     for(unsigned i=0;i<r->texture_count;i++){
-        if(soft&(1u<<i)){C3D_TexBind(0,selected[i]);C3D_DrawElements(GPU_TRIANGLES,r->counts[i],C3D_UNSIGNED_SHORT,r->indices+first);}
+        if(soft&(1u<<i)){native_texture_bind(0,selected[i]);C3D_DrawElements(GPU_TRIANGLES,r->counts[i],C3D_UNSIGNED_SHORT,r->indices+first);}
         first+=r->counts[i];
     }
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);

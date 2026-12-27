@@ -252,7 +252,7 @@ void __wrap_gspWaitForEvent(GSPGPU_Event id, bool next) { // the menus draw with
 
 // ---------------------------------------------------------------- "exp <bits>": what the GPU's time goes into (pictures get worse)
 // 1 no blending between mip levels, 2 textures from the third mip level on, 4 only the lower quarter of the screen is filled,
-// 8 no mip bias, 16 every batch with a small texture (nearly no texture reads)
+// 8 no mip bias, 32 blending between mip levels in 3D too, as before, 16 every batch with a small texture (nearly no texture reads)
 static unsigned experiment;
 void __real_C3D_TexBind(int unit, C3D_Tex *tex);
 void __wrap_C3D_TexBind(int unit, C3D_Tex *tex) {
@@ -262,6 +262,7 @@ void __wrap_C3D_TexBind(int unit, C3D_Tex *tex) {
 		C3D_Tex *c = &slot[next++ % 256].copy; // citro3d keeps the pointer until the draw call
 		*c = *tex;
 		if (experiment & 1) C3D_TexSetFilterMipmap(c, GPU_NEAREST);
+		if (experiment & 32) C3D_TexSetFilterMipmap(c, GPU_LINEAR);
 		if (experiment & 2) c->minLevel = c->maxLevel < 3 ? c->maxLevel : 3;
 		if (experiment & 8) c->lodBias = 0;
 		if (experiment & 16) c->minLevel = c->maxLevel;

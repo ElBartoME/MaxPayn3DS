@@ -388,8 +388,8 @@ void room_close(void) {
 }
 
 static void draw_batch(unsigned i) {
-    C3D_TexBind(0,&textures[batches[i].texture]);
-    C3D_TexBind(1,&textures[batches[i].light]);
+    native_texture_bind(0,&textures[batches[i].texture]);
+    native_texture_bind(1,&textures[batches[i].light]);
     C3D_DrawArrays(GPU_TRIANGLES,offsets[i],batches[i].count);
 }
 
@@ -423,7 +423,7 @@ static void draw_neighbours(const C3D_Mtx *combined,const Mission *mission) {
         // railings and doors keep their depth and can occlude the opening.
         C3D_StencilTest(true,GPU_ALWAYS,i+1,0xff,0xff);
         C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_REPLACE);
-        C3D_TexBind(0,&textures[batches[mask].texture]);C3D_TexBind(1,&textures[batches[mask].light]);
+        native_texture_bind(0,&textures[batches[mask].texture]);native_texture_bind(1,&textures[batches[mask].light]);
         draw_aperture(projection_location,combined,offsets[mask],batches[mask].count,crosses_near);
         C3D_StencilTest(true,GPU_EQUAL,i+1,0xff,0);
         C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_KEEP);
@@ -684,6 +684,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     }
     stereo_active=right_target && slider>0;
     select_samples(stereo_active);
+    native_texture_blend_mips(!stereo_active);
     gfxSet3D(stereo_active);
     unsigned visible=0;
     unsigned instances=1+count;

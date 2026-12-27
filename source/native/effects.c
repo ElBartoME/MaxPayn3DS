@@ -205,7 +205,7 @@ void effects_pause(int uniform){
     effects_overlay(uniform,0x00000080);
     C3D_Mtx screen;Mtx_Identity(&screen);Mtx_RotateZ(&screen,C3D_AngleFromDegrees(90),true);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,uniform,&screen);
-    C3D_TexBind(0,&pause_word);
+    native_texture_bind(0,&pause_word);
     C3D_TexEnv *env=C3D_GetTexEnv(0);C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env,C3D_Both,GPU_TEXTURE0,GPU_CONSTANT,GPU_CONSTANT);
     C3D_TexEnvFunc(env,C3D_Both,GPU_MODULATE);

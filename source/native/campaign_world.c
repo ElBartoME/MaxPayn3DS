@@ -1405,7 +1405,7 @@ static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mod
             if(diffuse->fmt==GPU_RGB8 || diffuse->fmt==GPU_RGB565)C3D_ColorLogicOp(GPU_LOGICOP_COPY);
             else C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
         }
-        C3D_TexBind(0,diffuse);C3D_TexBind(1,&world.textures[b.light?b.light:1]);
+        native_texture_bind(0,diffuse);native_texture_bind(1,&world.textures[b.light?b.light:1]);
         C3D_DrawArrays(GPU_TRIANGLES,at,b.count);
     }
     if(cull_back)C3D_CullFace(GPU_CULL_NONE);
@@ -1429,7 +1429,7 @@ void campaign_draw_camera_overlay(int loc,const C3D_Mtx *view){
         if(prop->moved){C3D_Mtx m;matrix(&m,prop->matrix);Mtx_Multiply(&placed,&root,&m);}
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,&placed);
         unsigned light=b->light&TEXTURE_INDEX;
-        C3D_TexBind(0,world.textures+(b->base&TEXTURE_INDEX));C3D_TexBind(1,world.textures+(light?light:1));
+        native_texture_bind(0,world.textures+(b->base&TEXTURE_INDEX));native_texture_bind(1,world.textures+(light?light:1));
         C3D_DrawArrays(GPU_TRIANGLES,at,b->count);
     }
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
@@ -1503,7 +1503,7 @@ static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3
                                           fmaxf(parent->b,box.b-.005f),fminf(parent->t,box.t+.005f)};
     if(clip->l>clip->r || clip->b>clip->t)return false;
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,view);C3D_SetBufInfo((C3D_BufInfo*)&room->masks.binding);
-    C3D_TexBind(0,world.textures);C3D_TexBind(1,world.textures);
+    native_texture_bind(0,world.textures);native_texture_bind(1,world.textures);
     C3D_StencilTest(true,parent_mask?GPU_EQUAL:GPU_ALWAYS,tag,parent_mask,parent_mask?0xf0:0xff);
     C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_REPLACE);
     // Keep the mask on the correct side of quantization for each eye.

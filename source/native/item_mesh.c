@@ -159,7 +159,7 @@ void item_mesh_draw(const char *category,const char *name,int uniform,const C3D_
     C3D_SetBufInfo(&m->binding);
     unsigned first=0;
     for(unsigned i=0;i<m->loaded;i++) {
-        C3D_TexBind(0,m->textures+i);C3D_DrawArrays(GPU_TRIANGLES,first,m->counts[i]);first+=m->counts[i];
+        native_texture_bind(0,m->textures+i);C3D_DrawArrays(GPU_TRIANGLES,first,m->counts[i]);first+=m->counts[i];
     }
 }
 
@@ -178,7 +178,7 @@ void item_rat_draw(RatTrack track,float time,int uniform,const C3D_Mtx *matrix){
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,uniform,&model);
     unsigned first=0;
     for(unsigned i=0;i<m->loaded;i++){
-        C3D_TexBind(0,m->textures+i);C3D_DrawElements(GPU_TRIANGLES,m->counts[i],C3D_UNSIGNED_SHORT,rat.indices+first);
+        native_texture_bind(0,m->textures+i);C3D_DrawElements(GPU_TRIANGLES,m->counts[i],C3D_UNSIGNED_SHORT,rat.indices+first);
         first+=m->counts[i];
     }
     C3D_SetAttrInfo(&previous);
@@ -203,7 +203,7 @@ void item_weapon_draw(const char *name,int uniform,const C3D_Mtx *hand,unsigned 
         }
         Mtx_Multiply(&world,hand,&pose);C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,uniform,&world);
         C3D_CullFace(run.material&RUN_CULL_BACK_FACES?GPU_CULL_FRONT_CCW:GPU_CULL_NONE);
-        C3D_TexBind(0,m->textures+(run.material&~RUN_CULL_BACK_FACES));
+        native_texture_bind(0,m->textures+(run.material&~RUN_CULL_BACK_FACES));
         C3D_DrawArrays(GPU_TRIANGLES,first,run.count);first+=run.count;
     }
 }
