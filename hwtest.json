@@ -1,0 +1,11 @@
+{
+  "name": "maxpayne",
+  "description": "MaxPayn3DS (test build: reads the resources of the installed sdmc:/3ds/maxpayne/maxpayne.3dsx, writes only to sdmc:/3ds/hwtest/maxpayne/)",
+  "build": "MP_CODE_ONLY=1 MP_LANG=${MP_LANG:-en} MP_HWLINK={hwlink} python3 scripts/build_native.py",
+  "output": "build/hwtest/maxpayne-native.3dsx",
+  "elf": "build/hwtest/maxpayne-native.elf",
+  "source_paths": ["source", "scripts/build_native.py", "tools/hwtest"],
+  "hang_s": 60,
+  "script_help": "<frames> <keys> (A+RIGHT, - for none); touch <frames> <x> <y>; cpad <frames> <x> <y> [keys] (-155..155); cstick <frames> <x> <y> [keys]; stage <name> (p1_l1-1 and so on, from anywhere); load <slot>; waitctl [frames] (the player has control); god 0|1; place <x> <y> <z>; yaw <radians>; crowd <n> (beside a character in the n-th fullest room); slider <0-100|-1> (3D slider, -1 the real one); movies 0|1, comics 0|1 (off: skipped); where; mark / report <label> (frame times over that stretch, avg/worst, in the log)",
+  "benches": {}
+}

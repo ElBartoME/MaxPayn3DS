@@ -12,9 +12,10 @@ source = root/'source/native'
 code_only = os.getenv('MP_CODE_ONLY') == '1'
 locale = os.getenv('MP_LANG','en') if code_only else language(Path(os.environ.get('GAME_DISC', root/'game')))
 if locale not in ('en','ru'): raise SystemExit('Choose MP_LANG=en or MP_LANG=ru')
-mini = os.getenv('MP_MINI_CIA') == '1'
+hwlink = os.getenv('MP_HWLINK')  # a ctr-hwtest checkout: hardware test build, see tools/hwtest/hwtest.c
+mini = os.getenv('MP_MINI_CIA') == '1' or bool(hwlink)
 if mini and not code_only: raise SystemExit('Mini CIA requires MP_CODE_ONLY=1')
-build = root/'build'/('mini-'+locale if mini else 'installer-'+locale if code_only else 'native')
+build = root/'build'/('hwtest' if hwlink else 'mini-'+locale if mini else 'installer-'+locale if code_only else 'native')
 assets = root/'build/native-assets'
 sdk = Path(os.environ.get('DEVKITPRO', '/opt/devkitpro')).resolve()
 arm = Path(os.environ.get('DEVKITARM', sdk/'devkitARM')).resolve()
@@ -44,9 +45,36 @@ if locale == 'en':
     flags.append('-DMP_LANGUAGE_EN')
 if (arm/'arm-none-eabi/lib/sysbase.specs').exists():
     flags.append('-specs=sysbase.specs')
-subprocess.run([arm/'bin/arm-none-eabi-gcc',*flags,source/'main.c',source/'ui.c',source/'campaign_file.c',source/'audio_bank.c',source/'save.c',source/'async_save.c',source/'async_log.c',source/'campaign.c',source/'game_rules.c',source/'director.c',source/'campaign_world.c',source/'portal.c',source/'campaign_bounds.c',source/'presentation.c',source/'pose_bank.c',source/'camera_path.c',source/'campaign_nav.c',source/'campaign_combat.c',source/'room.c',source/'alpha_pass.c',source/'phone.c',
-                source/'item_mesh.c',source/'movie.c',source/'comic.c',source/'touch.c',source/'gyro.c',source/'texture.c',source/'actor.c',source/'scene.c',source/'effects.c',source/'particles.c',source/'mission.c',source/'navigation.c',source/'localization.c','-specs=3dsx.specs',
-                '-Wl,--gc-sections','-L'+str(sdk/'libctru/lib'),'-lcitro3d','-lctru','-lm','-o',elf],check=True)
+def build_hwtest():
+    """Compile the same sources with the hardware test hooks (tools/hwtest/hwtest.c) linked around them."""
+    from concurrent.futures import ThreadPoolExecutor
+    hooks = root/'tools/hwtest'
+    names = re.findall(r"source/'([a-z_]+)\.c'", Path(__file__).read_text(encoding='utf-8'))
+    wrapped = ('main','aptMainLoop','hidScanInput','hidKeysDown','hidKeysHeld','hidTouchRead','hidCircleRead','irrstCstickRead',
+               'C3D_FrameBegin','C3D_FrameEnd','gspWaitForEvent','fopen','rename','remove','ui_menu','campaign_play','director_open',
+               'movie_play','comic_campaign','C3D_TexBind','C3D_FrameDrawOn','svcBreak','abort')
+    gcc = arm/'bin/arm-none-eabi-gcc'
+    def compile_one(name):
+        if name == 'hwtest':  # ctr-hwtest's library is not written for -Wextra -Werror
+            own = [f for f in flags if f not in ('-Werror','-Wextra')]+['-I'+str(Path(hwlink)/'console'),'-I'+str(Path(hwlink)/'out/include')]
+            file = hooks/'hwtest.c'
+        else:
+            own = list(flags)
+            file = source/(name+'.c')
+            if name in ('main','room'): own += ['-include',str(hooks/'hwtest_config.h')]
+            if name == 'async_log': own.append('-Wno-incompatible-pointer-types')  # newer newlib: funopen takes size_t
+        subprocess.run([gcc,*own,'-c',file,'-o',build/(name+'.o')],check=True)
+        return build/(name+'.o')
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        objects = list(pool.map(compile_one,[*names,'hwtest']))
+    subprocess.run([gcc,*(f for f in flags if f.startswith(('-m','-specs'))),*objects,'-Wl,'+','.join('--wrap='+n for n in wrapped),
+                    '-specs=3dsx.specs','-Wl,--gc-sections','-L'+str(sdk/'libctru/lib'),'-lcitro3d','-lctru','-lm','-o',elf],check=True)
+if hwlink:
+    build_hwtest()
+else:
+    subprocess.run([arm/'bin/arm-none-eabi-gcc',*flags,source/'main.c',source/'ui.c',source/'campaign_file.c',source/'audio_bank.c',source/'save.c',source/'async_save.c',source/'async_log.c',source/'campaign.c',source/'game_rules.c',source/'director.c',source/'campaign_world.c',source/'portal.c',source/'campaign_bounds.c',source/'presentation.c',source/'pose_bank.c',source/'camera_path.c',source/'campaign_nav.c',source/'campaign_combat.c',source/'room.c',source/'alpha_pass.c',source/'phone.c',
+                    source/'item_mesh.c',source/'movie.c',source/'comic.c',source/'touch.c',source/'gyro.c',source/'texture.c',source/'actor.c',source/'scene.c',source/'effects.c',source/'particles.c',source/'mission.c',source/'navigation.c',source/'localization.c','-specs=3dsx.specs',
+                    '-Wl,--gc-sections','-L'+str(sdk/'libctru/lib'),'-lcitro3d','-lctru','-lm','-o',elf],check=True)
 version=re.search(r'#define MP_VERSION "([^"\n]+)"',(source/'version.h').read_text())[1]
 smdh = build/'native.smdh'
 subprocess.run([sdk/'tools/bin/smdhtool','--create',f'MaxPayn3DS {locale.upper()}',f'MaxPayn3DS {version} - Old/New 3DS',

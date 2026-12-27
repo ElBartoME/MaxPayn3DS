@@ -1,0 +1,318 @@
+// Hardware test hooks: lets ctr-hwtest drive and measure the game on a real console. Built only with MP_HWLINK set
+// (scripts/build_native.py), never in a release. The game's own sources stay untouched: everything here sits behind the
+// linker's --wrap, so a test build runs the same code as a release.
+//
+// A test build is the code-only "Mini" engine started as a 3dsx: it reads the resources from the installed full game
+// (sdmc:/3ds/maxpayne/maxpayne.3dsx) and writes saves, settings and its log only below sdmc:/3ds/hwtest/maxpayne/.
+#undef osGet3DSliderState
+#include "hwtarget.c"
+
+#include <citro3d.h>
+#include <math.h>
+#include "../../source/native/campaign.h"
+#include "../../source/native/campaign_world.h"
+#include "../../source/native/director.h"
+#include "../../source/native/pose_bank.h"
+#include "../../source/native/render.h"
+#include "../../source/native/ui.h"
+
+#define GAME_DIR "sdmc:/3ds/maxpayne"
+#define TEST_DIR HWTEST_DIR "maxpayne"
+#define WAIT_FRAMES 7200
+
+enum Step { IDLE_STEP, HOLD, WAIT_CONTROLS, WAIT_STAGE };
+typedef struct { double sum, worst; } Sum;
+
+static struct {
+	enum Step step;
+	int left;
+	u32 keys, down, before;
+	circlePosition pad, stick;
+	touchPosition touch;
+	bool has_pad, has_stick;
+	// "stage" / "load": leave whatever runs, then start this from the title menu
+	bool pending, started;
+	char stage[64], now[64];
+	int slot;
+	bool in_menu, in_campaign, movies, comics, god;
+	float hp, slider;
+	bool linked, drew;
+	u64 last;
+	// "mark" ... "report"
+	unsigned frames, over17, over34, over51;
+	Sum ms, gpu, busy, skin, effects, commands, read, still; // read / still: skinning in frames with / without animation reads from the SD card
+	unsigned read_frames, reads, slow_logged;
+	u64 last_reads;
+} t = {.slider = -1};
+
+float hwtest_slider(void) { return t.slider >= 0 ? t.slider : osGet3DSliderState(); }
+
+static unsigned experiment;
+static bool playing(void) { return t.in_campaign && !t.pending && director.state && director.count; }
+
+static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *fmt, ...) {
+	char s[320];
+	va_list ap; va_start(ap, fmt); vsnprintf(s, sizeof s, fmt, ap); va_end(ap);
+	hwtLog(s);
+}
+
+static void fields(char *out, size_t n) {
+	const EntityState *p = playing() ? director.state : NULL;
+	snprintf(out, n, "stage=%s\nroom=%u\ncontrols=%d\nhp=%.0f\npos=%.2f %.2f %.2f\nyaw=%.2f\nvram_free_kb=%lu\n", t.in_campaign ? t.now : "-",
+	         p ? p->room : 0, p ? director.controls : 0, p ? p->hp : 0, p ? p->position.x : 0, p ? p->position.y : 0, p ? p->position.z : 0,
+	         p ? p->yaw : 0, (unsigned long)(vramSpaceFree() >> 10));
+}
+
+// ---------------------------------------------------------------- files: reads and writes of the player's folder go to the test folder
+FILE *__real_fopen(const char *path, const char *mode);
+int __real_rename(const char *from, const char *to);
+int __real_remove(const char *path);
+static const char *redirect(const char *path, char buf[160]) {
+	const size_t n = strlen(GAME_DIR);
+	if (strncmp(path, GAME_DIR "/", n + 1) || !strncmp(path + n, "/campaign/", 10)) return path;
+	snprintf(buf, 160, TEST_DIR "%s", path + n);
+	return buf;
+}
+FILE *__wrap_fopen(const char *path, const char *mode) { char b[160]; return __real_fopen(redirect(path, b), mode); }
+int __wrap_rename(const char *from, const char *to) { char a[160], b[160]; return __real_rename(redirect(from, a), redirect(to, b)); }
+int __wrap_remove(const char *path) { char b[160]; return __real_remove(redirect(path, b)); }
+
+static void copy_missing(const char *name) { // the player's saves and settings, once; the originals are only read
+	char from[160], to[160];
+	snprintf(from, sizeof from, GAME_DIR "/%s", name); snprintf(to, sizeof to, TEST_DIR "/%s", name);
+	FILE *f = __real_fopen(to, "rb");
+	if (f) { fclose(f); return; }
+	FILE *in = __real_fopen(from, "rb");
+	if (!in) return;
+	FILE *out = __real_fopen(to, "wb");
+	char *chunk = malloc(32768);
+	bool ok = out && chunk;
+	for (size_t n; ok && (n = fread(chunk, 1, 32768, in)) > 0;) ok = fwrite(chunk, 1, n, out) == n;
+	free(chunk); fclose(in);
+	if (out && fclose(out)) ok = false;
+	if (!ok) __real_remove(to);
+}
+static void copy_saves(void) {
+	char name[32];
+	for (int slot = 0; slot < 32; slot++) for (int bank = 'a'; bank <= 'b'; bank++) { snprintf(name, sizeof name, "save%02d%c.dat", slot, bank); copy_missing(name); }
+	for (int i = 0; i < 4; i++) { snprintf(name, sizeof name, "mode%d.dat", i); copy_missing(name); }
+	copy_missing("completed.dat"); copy_missing("racea.dat"); copy_missing("raceb.dat"); copy_missing("settings.bin"); copy_missing("settings-v2.bin");
+}
+
+// ---------------------------------------------------------------- timing
+static void add(Sum *s, double v) { s->sum += v; if (v > s->worst) s->worst = v; }
+static void measure(void) { // once per loop pass that drew a frame
+	const double ms = 1000. / SYSCLOCK_ARM11;
+	const u64 now = svcGetSystemTick();
+	const RoomDrawTiming d = room_draw_timing();
+	const double frame = t.last ? (now - t.last) * ms : 0, wait = d.wait * ms, gpu = C3D_GetDrawingTime();
+	t.last = now;
+	const u64 total_reads = pose_bank_cache_stats().reads;
+	const unsigned reads = total_reads >= t.last_reads ? (unsigned)(total_reads - t.last_reads) : 0;
+	t.last_reads = total_reads;
+	if (!frame) return;
+	hwtMetric("gpu_ms", gpu); hwtMetric("cpu_ms", frame - wait); hwtMetric("skin_ms", d.skin * ms);
+	hwtMetric("effects_ms", d.effects * ms); hwtMetric("commands_ms", d.commands * ms); hwtMetric("wait_ms", wait);
+	t.frames++; t.over17 += frame > 17.5; t.over34 += frame > 34.; t.over51 += frame > 51.;
+	if (reads) { t.read_frames++; t.reads += reads; add(&t.read, d.skin * ms); } else add(&t.still, d.skin * ms);
+	if (frame > 34. && t.slow_logged < 12) {
+		t.slow_logged++;
+		say("SLOW %.1f gpu=%.1f wait=%.1f skin=%.1f effects=%.1f commands=%.1f rest=%.1f reads=%u room=%u", frame, gpu, wait, d.skin * ms, d.effects * ms, d.commands * ms,
+		    frame - wait - (d.skin + d.effects + d.commands) * ms, reads, playing() ? campaign_room_id() : 0);
+	}
+	add(&t.ms, frame); add(&t.gpu, gpu); add(&t.busy, frame - wait); add(&t.skin, d.skin * ms); add(&t.effects, d.effects * ms); add(&t.commands, d.commands * ms);
+}
+static void mark(void) {
+	t.frames = t.over17 = t.over34 = t.over51 = t.read_frames = t.reads = t.slow_logged = 0;
+	t.ms = t.gpu = t.busy = t.skin = t.effects = t.commands = t.read = t.still = (Sum){0};
+}
+static void report(const char *label) {
+	const double n = t.frames ? t.frames : 1;
+	say("REPORT %s stage=%s room=%u frames=%u fps=%.1f ms=%.2f/%.1f over17=%u over34=%u over51=%u gpu=%.2f/%.1f cpu=%.2f/%.1f", label, t.now,
+	    playing() ? campaign_room_id() : 0, t.frames, t.ms.sum ? 1000. * n / t.ms.sum : 0, t.ms.sum / n, t.ms.worst, t.over17, t.over34, t.over51,
+	    t.gpu.sum / n, t.gpu.worst, t.busy.sum / n, t.busy.worst);
+	say("REPORT %s skin=%.2f/%.1f effects=%.2f/%.1f commands=%.2f/%.1f linear_kb=%lu vram_kb=%lu", label, t.skin.sum / n, t.skin.worst,
+	    t.effects.sum / n, t.effects.worst, t.commands.sum / n, t.commands.worst, (unsigned long)(linearSpaceFree() >> 10), (unsigned long)(vramSpaceFree() >> 10));
+}
+static void report_reads(const char *label) {
+	const unsigned still = t.frames - t.read_frames;
+	say("REPORT %s sd_reads=%u in %u frames, skin with reads=%.2f/%.1f without=%.2f/%.1f", label, t.reads, t.read_frames,
+	    t.read.sum / (t.read_frames ? t.read_frames : 1), t.read.worst, t.still.sum / (still ? still : 1), t.still.worst);
+}
+static void where(void) {
+	if (!playing()) { hwtLog("WHERE no map"); return; }
+	const EntityState *p = director.state;
+	unsigned near = 0, hostile = 0;
+	for (unsigned i = 1; i < director.count; i++) if ((director.def[i].flags & 4) && director.state[i].enabled && !director.state[i].dead) { near += director.state[i].room == p->room; hostile += director.state[i].hostile; }
+	say("WHERE stage=%s room=%u %s pos=%.2f %.2f %.2f yaw=%.4f gyro=%u hp=%.0f controls=%d characters_here=%u hostile=%u", t.now, p->room, campaign_room_name(),
+	    p->position.x, p->position.y, p->position.z, p->yaw, ui_settings.gyro, p->hp, director.controls, near, hostile);
+}
+
+// "crowd <n>": stand beside a character in the room with the n-th most living characters (0: the fullest)
+static void crowd(int n) {
+	unsigned count[256] = {0}, first[256];
+	if (!playing()) return;
+	for (unsigned i = 1; i < director.count; i++) {
+		const EntityState *e = director.state + i;
+		if (!(director.def[i].flags & 4) || !e->enabled || e->dead || e->room >= 256) continue;
+		if (!count[e->room]++) first[e->room] = i;
+	}
+	for (;; n--) {
+		unsigned best = 256;
+		for (unsigned i = 0; i < 256; i++) if (count[i] && (best == 256 || count[i] > count[best])) best = i;
+		if (best == 256) { hwtLog("CROWD none"); return; }
+		if (n > 0) { count[best] = 0; continue; }
+		const EntityState *e = director.state + first[best];
+		EntityState *p = director.state;
+		p->room = e->room; p->position = e->position; p->position.x -= 1.2f * sinf(e->yaw); p->position.z -= 1.2f * cosf(e->yaw); p->yaw = e->yaw;
+		say("CROWD room=%u characters=%u beside=%s", best, count[best], director_text(director.def[first[best]].model));
+		return;
+	}
+}
+
+// ---------------------------------------------------------------- script
+static void begin(const char *stage, int slot) {
+	snprintf(t.stage, sizeof t.stage, "%s", stage);
+	t.slot = slot; t.pending = true; t.started = false; t.step = WAIT_STAGE; t.left = WAIT_FRAMES;
+}
+static void command(const char *line) { // sets t.step when it takes time
+	char a[64] = ""; int f = 0, x = 0, y = 0; float u, v, w;
+	t.keys = 0; t.has_pad = t.has_stick = false;
+	if (sscanf(line, "touch %d %d %d", &f, &x, &y) == 3) { t.touch.px = (u16)x; t.touch.py = (u16)y; t.keys = KEY_TOUCH; }
+	else if (sscanf(line, "cpad %d %d %d %63s", &f, &x, &y, a) >= 3) { t.pad.dx = (s16)x; t.pad.dy = (s16)y; t.has_pad = true; if (a[0]) t.keys = hwtKeys(a); }
+	else if (sscanf(line, "cstick %d %d %d %63s", &f, &x, &y, a) >= 3) { t.stick.dx = (s16)x; t.stick.dy = (s16)y; t.has_stick = true; if (a[0]) t.keys = hwtKeys(a); }
+	else if (sscanf(line, "stage %63s", a) == 1) { begin(a, -1); return; }
+	else if (sscanf(line, "load %d", &x) == 1) { begin("(save)", x); return; }
+	else if (!strncmp(line, "waitctl", 7)) { t.left = WAIT_FRAMES; sscanf(line, "waitctl %d", &t.left); t.step = WAIT_CONTROLS; return; }
+	else if (sscanf(line, "god %d", &x) == 1) { t.god = x; t.hp = playing() ? director.state[0].hp : 0; return; }
+	else if (sscanf(line, "place %f %f %f", &u, &v, &w) == 3) { if (playing()) { director.state[0].position.x = u; director.state[0].position.y = v; director.state[0].position.z = w; } return; }
+	else if (sscanf(line, "yaw %f", &u) == 1) { if (playing()) director.state[0].yaw = u; return; }
+	else if (sscanf(line, "slider %d", &x) == 1) { t.slider = x < 0 ? -1.f : x / 100.f; return; }
+	else if (sscanf(line, "movies %d", &x) == 1) { t.movies = x; return; }
+	else if (sscanf(line, "comics %d", &x) == 1) { t.comics = x; return; }
+	else if (!strcmp(line, "mark")) { mark(); return; }
+	else if (sscanf(line, "report %63s", a) == 1) { report(a); report_reads(a); return; }
+	else if (sscanf(line, "crowd %d", &x) == 1) { crowd(x); return; }
+	else if (sscanf(line, "exp %d", &x) == 1) { experiment = (unsigned)x; return; }
+	else if (!strcmp(line, "where")) { where(); return; }
+	else if (sscanf(line, "%d %63s", &f, a) == 2) t.keys = hwtKeys(a);
+	else { say("hwtest: script line not understood: %s", line); return; }
+	t.step = f > 0 ? HOLD : IDLE_STEP; t.left = f;
+}
+static void script(void) { // once per input scan
+	if (hwtAborted()) { t.step = IDLE_STEP; t.keys = 0; t.has_pad = t.has_stick = false; }
+	if (t.step == WAIT_STAGE && t.started && playing()) { t.step = IDLE_STEP; say("hwtest: in %s", t.now); }
+	if (t.step == WAIT_CONTROLS && playing() && director.controls) t.step = IDLE_STEP;
+	if (t.step != IDLE_STEP && t.left-- <= 0) {
+		if (t.step != HOLD) say("hwtest: gave up waiting (%s)", t.step == WAIT_STAGE ? "stage" : "controls");
+		t.step = IDLE_STEP;
+	}
+	char line[HWT_LINE];
+	while (t.step == IDLE_STEP && hwtLine(line, sizeof line)) { command(line); if (t.step == HOLD) t.left--; }
+	if (t.step != HOLD) { t.keys = 0; t.has_pad = t.has_stick = false; }
+	t.down = t.keys & ~t.before; t.before = t.keys;
+	hwtBusy(t.step != IDLE_STEP);
+}
+
+// ---------------------------------------------------------------- the frame loop and its input
+bool __real_aptMainLoop(void);
+bool __wrap_aptMainLoop(void) {
+	if (!t.linked) { t.linked = true; hwtStart(); }
+	if (t.drew) { t.drew = false; measure(); }
+	ui_settings.gyro = 0; // always off in a test build: a console lying around drifts, and scripts must repeat
+	hwtFrameDone();
+	if (!hwtFrame()) return false;
+	if (t.god && playing() && !director.state[0].dead) { if (director.state[0].hp > t.hp) t.hp = director.state[0].hp; director.state[0].hp = t.hp; }
+	if (!__real_aptMainLoop()) return false;
+	return !(t.pending && (t.in_menu || t.in_campaign)); // unwinds to the title menu, which starts the asked stage
+}
+void __real_hidScanInput(void);
+u32 __real_hidKeysDown(void);
+u32 __real_hidKeysHeld(void);
+void __real_hidTouchRead(touchPosition *p);
+void __real_hidCircleRead(circlePosition *p);
+void __real_irrstCstickRead(circlePosition *p);
+void __wrap_hidScanInput(void) { __real_hidScanInput(); script(); }
+u32 __wrap_hidKeysDown(void) { return __real_hidKeysDown() | t.down; }
+u32 __wrap_hidKeysHeld(void) { return __real_hidKeysHeld() | t.keys; }
+void __wrap_hidTouchRead(touchPosition *p) { if (t.keys & KEY_TOUCH) *p = t.touch; else __real_hidTouchRead(p); }
+void __wrap_hidCircleRead(circlePosition *p) { if (t.has_pad) *p = t.pad; else __real_hidCircleRead(p); }
+void __wrap_irrstCstickRead(circlePosition *p) { if (t.has_stick) *p = t.stick; else __real_irrstCstickRead(p); }
+
+bool __real_C3D_FrameBegin(u8 flags);
+void __real_C3D_FrameEnd(u8 flags);
+bool __wrap_C3D_FrameBegin(u8 flags) { const bool ok = __real_C3D_FrameBegin(flags); if (ok) hwtShotPoint(); return ok; }
+void __wrap_C3D_FrameEnd(u8 flags) { __real_C3D_FrameEnd(flags); t.drew = true; }
+void __real_gspWaitForEvent(GSPGPU_Event id, bool next);
+void __wrap_gspWaitForEvent(GSPGPU_Event id, bool next) { // the menus draw without citro3d and wait here each pass
+	__real_gspWaitForEvent(id, next);
+	if (t.in_menu) hwtShotPoint();
+}
+
+// ---------------------------------------------------------------- "exp <bits>": what the GPU's time goes into (pictures get worse)
+// 1 no blending between mip levels, 2 textures from the third mip level on, 4 only the lower quarter of the screen is filled,
+// 8 no mip bias, 16 every batch with a small texture (nearly no texture reads)
+static unsigned experiment;
+void __real_C3D_TexBind(int unit, C3D_Tex *tex);
+void __wrap_C3D_TexBind(int unit, C3D_Tex *tex) {
+	static struct { C3D_Tex *tex; C3D_Tex copy; } slot[256];
+	static unsigned next;
+	if (experiment && tex) {
+		C3D_Tex *c = &slot[next++ % 256].copy; // citro3d keeps the pointer until the draw call
+		*c = *tex;
+		if (experiment & 1) C3D_TexSetFilterMipmap(c, GPU_NEAREST);
+		if (experiment & 2) c->minLevel = c->maxLevel < 3 ? c->maxLevel : 3;
+		if (experiment & 8) c->lodBias = 0;
+		if (experiment & 16) c->minLevel = c->maxLevel;
+		tex = c;
+	}
+	__real_C3D_TexBind(unit, tex);
+}
+bool __real_C3D_FrameDrawOn(C3D_RenderTarget *target);
+bool __wrap_C3D_FrameDrawOn(C3D_RenderTarget *target) {
+	const bool ok = __real_C3D_FrameDrawOn(target);
+	if (experiment & 4) C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, target->frameBuf.width, 100);
+	return ok;
+}
+
+// ---------------------------------------------------------------- starting a map
+UiChoice __real_ui_menu(bool paused, bool can_save);
+UiChoice __wrap_ui_menu(bool paused, bool can_save) {
+	UiChoice c = UI_TITLE;
+	if (!t.pending) { t.in_menu = true; c = __real_ui_menu(paused, can_save); t.in_menu = false; }
+	if (t.pending && !t.in_campaign) { if (t.slot >= 0) { ui_save_slot = (unsigned)t.slot; return UI_LOAD; } return UI_CAMPAIGN; }
+	return c;
+}
+bool __real_campaign_play(const char *stage, int slot, UiChoice *next, FILE *journal);
+bool __wrap_campaign_play(const char *stage, int slot, UiChoice *next, FILE *journal) {
+	if (t.pending) { if (t.slot < 0) stage = t.stage; t.pending = false; t.started = true; }
+	t.in_campaign = true;
+	const bool ok = __real_campaign_play(stage, slot, next, journal);
+	t.in_campaign = false;
+	if (t.pending) *next = UI_TITLE; // a loop that ended early may have chosen "exit"
+	return ok;
+}
+bool __real_director_open(const char *stage, DirectorAction action, FILE *journal);
+bool __wrap_director_open(const char *stage, DirectorAction action, FILE *journal) {
+	snprintf(t.now, sizeof t.now, "%s", stage);
+	ui_settings.gyro = 0; // before the map prepares the sensor
+	say("hwtest: opening %s", stage);
+	return __real_director_open(stage, action, journal);
+}
+bool __real_movie_play(const char *name);
+bool __wrap_movie_play(const char *name) { return t.movies ? __real_movie_play(name) : true; }
+bool __real_comic_campaign(const char *const *names, unsigned count, FILE *journal);
+bool __wrap_comic_campaign(const char *const *names, unsigned count, FILE *journal) { return t.comics ? __real_comic_campaign(names, count, journal) : true; }
+
+static void before_exit(void) { ndspExit(); }
+int __real_main(void);
+int __wrap_main(void) {
+	static const HwtConfig config = {"maxpayne", fields, NULL, before_exit, 0, 60000, 180000};
+	hwtInit(&config);
+	copy_saves();
+	const int r = __real_main();
+	hwtLeaving();
+	hwtExit();
+	return r;
+}
