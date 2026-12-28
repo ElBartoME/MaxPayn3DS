@@ -1164,11 +1164,31 @@ void director_tick(float dt) {
     ++prog.stamp;
     for(unsigned i=0;i<director.count;i++) if(prog.def[i].prop!=DIRECTOR_NONE) world_motion(prog.def[i].prop,0);
 }
-// What pressing the button on a switch would do now: nothing, something, or
-// something it can do only once because it then turns itself off.
+// Follows an event through the timers and states it starts.
+static bool opens_novel(unsigned id,enum EventType type,uint16_t key,unsigned depth){
+    if(id>=director.count)return false;
+    const EntityDef *d=prog.def+id;
+    for(unsigned i=d->first_event;i<d->first_event+d->events;i++){
+        const Event *e=prog.events+i;
+        if(e->type!=type || e->key!=key || (e->condition!=DIRECTOR_NONE && e->condition!=director.state[id].state))continue;
+        for(unsigned j=e->first;j<e->first+e->count;j++){
+            const Message *m=prog.messages+j;
+            if(!m->count)continue;
+            const char *op=director_text(m->op);
+            if(!strcmp(op,"s_modeswitch") && !strcmp(director_text(m->args[0]),"graphicnovel"))return true;
+            if(!depth)continue;
+            enum EventType then=!strcmp(op,"fsm_send")?EV_SEND:!strcmp(op,"fsm_switch")?EV_SWITCH:!strcmp(op,"do_animate")?EV_ARRIVE:EV_START;
+            if(then!=EV_START && opens_novel(prog.by_name[m->target],then,m->args[0],depth-1))return true;
+        }
+    }
+    return false;
+}
+// What pressing the button on a switch would do now: nothing, something,
+// something it can do only once because it then turns itself off, or open a
+// graphic novel that has not been read.
 static unsigned switch_answer(unsigned id){
     const EntityDef *d=prog.def+id;unsigned activate=text_id("t_activate");
-    bool acts=false,once=false;
+    bool acts=false,once=false,changes=false; // A telephone changes to a busy tone.
     for(unsigned i=d->first_event;i<d->first_event+d->events;i++){
         const Event *e=prog.events+i;
         if(e->type!=EV_ENTITY || e->key!=activate || !e->count ||
@@ -1176,21 +1196,26 @@ static unsigned switch_answer(unsigned id){
         for(unsigned j=e->first;j<e->first+e->count;j++){
             const Message *m=prog.messages+j;
             if(m->count && prog.by_name[m->target]==id && !strcmp(director_text(m->op),"t_enable") && !truth(director_text(m->args[0])))once=true;
-            else acts=true;
+            else{
+                acts=true;
+                if(m->count && prog.by_name[m->target]==id && !strcmp(director_text(m->op),"fsm_switch") && m->args[0]!=director.state[id].state)changes=true;
+            }
         }
     }
-    return acts?1+once:0;
+    if(!acts)return 0;
+    if((once || changes) && opens_novel(id,EV_ENTITY,activate,4))return 3;
+    return 1+once;
 }
 // The original only offers what lies within 65 degrees of where Max looks
 // (UseTriggerAngle 130). Of several objects in reach, the one he faces wins:
 // a radio must not lose to the cabinets beside it. Right on top of an object
-// its direction means nothing. A note or a radio works once, so it comes before
-// a drawer that only ever rattles, and a switch without an answer never counts:
+// its direction means nothing. An unread graphic novel comes before anything
+// else, then what works once before a drawer that only ever rattles. A switch without an answer never counts:
 // the lid of a crate waits for the note on it and must not use itself up before.
 static unsigned faced_switch(Point center,unsigned room,float yaw){
     const float si=sinf(yaw),co=cosf(yaw);
     unsigned nearest=DIRECTOR_NONE;
-    float best=INFINITY;
+    float best=INFINITY;bool novel=false;
     for(unsigned j=0;j<prog.use_count;j++){
         unsigned id=prog.use_triggers[j];
         const EntityState *e=director.state+id;
@@ -1205,9 +1230,9 @@ static unsigned faced_switch(Point center,unsigned room,float yaw){
         float ahead=flat>.35f*.35f?(x*si+z*co)/sqrtf(flat):1;
         if(ahead<.4226f)continue;
         unsigned answer=switch_answer(id);
-        if(!answer)continue;
+        if(!answer || (novel && answer<3))continue;
         distance=sqrtf(distance)*(1.5f-ahead)*(answer==2?.5f:1);
-        if(distance<best){nearest=id;best=distance;}
+        if(distance<best || (answer==3 && !novel)){nearest=id;best=distance;novel=answer==3;}
     }
     return nearest;
 }

@@ -123,6 +123,16 @@ static unsigned reach(unsigned id,float back,float turn){
 // The button belongs to what Max faces, and a note comes before the drawers
 // and the unarmed switches around it.
 static bool verify_use_target(const char *stage){
+    if(!strcmp(stage,"part0_level1")){
+        // Beside a drawer, but the ringing telephone has a page to tell.
+        director_start();director.controls=true;
+        unsigned phone=director_find("::entrance03::note_01_trigger"),drawer=director_find("::entrance03::new mesh 62::action button trigger 00");
+        if(phone>=director.count || drawer>=director.count)return false;
+        director.state[drawer].position=director.state[phone].position;director.state[drawer].position.z-=.3f;
+        if(reach(phone,.9f,0)!=phone)return false;
+        Player p={.position=director.state[phone].position};p.position.y-=.9f;p.position.z-=.9f;
+        return director_player(&p,director.state[phone].room,true) && director.novel && reach(phone,.9f,0)==drawer;
+    }
     bool crate=!strcmp(stage,"p2_l2a-3") || !strcmp(stage,"part2_level2"),darts=!strcmp(stage,"p1_l2-1") || !strcmp(stage,"part1_level2");
     if(!crate && !darts)return true;
     director_start();director.controls=true;
