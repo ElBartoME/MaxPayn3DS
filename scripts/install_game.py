@@ -233,6 +233,19 @@ def validate_assets(native, campaign, locale, disc=None):
     validate(campaign)
 
 
+def copy_campaign(files, target):
+    """Write the campaign folder beside the 3DSX, complete or not at all."""
+    stage = target.with_name(target.name+'.partial')
+    if stage.exists(): shutil.rmtree(stage)
+    for name, source in files.items():
+        copy = stage/name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, copy)
+        if copy.stat().st_size != source.stat().st_size: raise ValueError('Copied size mismatch: '+name)
+    if target.exists(): shutil.rmtree(target)
+    stage.replace(target)
+
+
 def package_prepared(root, native, campaign, destination, locale, disc=None):
     from build_image import pack_3dsx
     validate_assets(native, campaign, locale, disc)
@@ -248,12 +261,17 @@ def package_prepared(root, native, campaign, destination, locale, disc=None):
         path = root/'installer/code'/locale/name
         if sha256(path) != expected: raise ValueError('Engine checksum mismatch: '+name)
     files = {f.relative_to(native).as_posix(): f for f in native.rglob('*') if f.is_file() and f.suffix != '.partial'}
+    # The Windows maps go beside the 3DSX, so that an update replaces only the
+    # small file. The game looks in its own image first, then in that folder.
+    separate = {} if (campaign/'part1_level1.mpc').is_file() else None
     for f in campaign.rglob('*'):
         relative = f.relative_to(campaign)
         if f.is_file() and f.suffix != '.partial' and relative.parts[0] not in ('sounds','pages-reading','pages-readable','pages-captions'):
-            files['campaign/'+relative.as_posix()] = f
+            if separate is None: files['campaign/'+relative.as_posix()] = f
+            else: separate[relative.as_posix()] = f
     destination.mkdir(parents=True, exist_ok=True)
-    print('Building and verifying the complete 3DSX. This can take a few minutes...', flush=True)
+    print('Building and verifying the game files. This can take a few minutes...', flush=True)
+    if separate is not None: copy_campaign(separate, destination/'campaign')
     pack_3dsx(files,destination/'maxpayne.3dsx',root/'installer/code'/locale/'engine.bin')
     # Use one SD filename even if the player switches languages on a rerun.
     for name, target in [('maxpayne.smdh', 'maxpayne.smdh'), (mini, 'MaxPayn3DS-Mini.cia')]:
