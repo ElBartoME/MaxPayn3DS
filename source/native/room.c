@@ -81,6 +81,7 @@ static struct {
     ShadowVertex *vertices;
     unsigned first[SHADOW_ACTORS],count[SHADOW_ACTORS],used;
     VertexPages pages;
+    unsigned visible;const Camera *camera;LightEvent ready;
 } shadows;
 
 static void shadows_open(void){
@@ -105,10 +106,8 @@ static void shadows_open(void){
     C3D_TexSetWrap(&shadows.falloff,GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);
     C3D_TexFlush(&shadows.falloff);
 }
-static void prepare_shadows(unsigned visible,const Camera *camera){
-    if(!shadows.vertices)return;
-    shadows.used=0;shadows.vertices=vertex_pages_flip(&shadows.pages,&shadows.binding);
-    memset(shadows.count,0,sizeof shadows.count);
+static void find_shadows(void){
+    unsigned visible=shadows.visible;const Camera *camera=shadows.camera;
     // local_cast orders NPCs by distance. Share one clipped mesh across eyes.
     for(unsigned slot=0;slot<SHADOW_ACTORS;slot++){
         if(!(visible&(1u<<slot)) || !campaign_actor_grounded_room(slot))continue;
@@ -118,7 +117,7 @@ static void prepare_shadows(unsigned visible,const Camera *camera){
         if(distance_fade<=0)continue;
         Point above=feet;above.y+=.12f;
         Hit floor;
-        if(!scene_floor_trace(above,.67f,&floor))continue;
+        if(!scene_shadow_trace(above,.67f,&floor))continue;
         float lift=fmaxf(0,feet.y-floor.point.y);
         float radius=.43f+lift*.18f;
         unsigned alpha=(unsigned)(110*distance_fade*fmaxf(0,1-lift/.55f));
@@ -127,7 +126,7 @@ static void prepare_shadows(unsigned visible,const Camera *camera){
         // Stretch the existing contact patch away from the key light.
         // The clipped footprint still follows stairs and platform edges.
         Point d=shadows.incoming[slot];
-        unsigned n=scene_floor_patch(&floor,radius*1.65f,patch,SHADOW_VERTICES);
+        unsigned n=scene_shadow_patch(&floor,radius*1.65f,patch,SHADOW_VERTICES);
         shadows.first[slot]=shadows.used;shadows.count[slot]=n;
         for(unsigned j=0;j<n;j++){
             Point p=patch[j];p.y+=.003f;
@@ -137,6 +136,20 @@ static void prepare_shadows(unsigned visible,const Camera *camera){
                 {.5f+.5f*(x-along*d.x),.5f+.5f*(z-along*d.z)},{0,0,0,alpha}};
         }
     }
+    LightEvent_Signal(&shadows.ready);
+}
+static void start_shadows(unsigned visible,const Camera *camera){
+    if(!shadows.vertices)return;
+    shadows.used=0;shadows.vertices=vertex_pages_flip(&shadows.pages,&shadows.binding);
+    memset(shadows.count,0,sizeof shadows.count);
+    shadows.visible=visible;shadows.camera=camera;
+    LightEvent_Init(&shadows.ready,RESET_STICKY);
+    if(!actor_queue(find_shadows))find_shadows();
+}
+// The draw commands need to know how many vertices each shadow has.
+static void finish_shadows(void){
+    if(!shadows.vertices)return;
+    LightEvent_Wait(&shadows.ready);
     if(shadows.used)GSPGPU_FlushDataCache(shadows.vertices,shadows.used*sizeof(ShadowVertex));
 }
 
@@ -717,9 +730,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     unsigned visible=0;
     unsigned instances=1+count;
     u64 now=svcGetSystemTick();
-    // The player last: the others can be skinned on the second core meanwhile.
-    for (unsigned n=1;n<=instances;n++) {
-        unsigned i=n%instances;
+    for (unsigned i=0;i<instances;i++) {
         const Player *body=i?&cast[i-1].body:p;
         Point pos=body->position;
         float depth=(pos.x-camera->eye.x)*camera->forward.x+(pos.y+1-camera->eye.y)*camera->forward.y+
@@ -737,13 +748,18 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
                 shadows.incoming[i]=(Point){k.x*c+k.z*s,0,k.z*c-k.x*s};
             }
         }
-        actor_prepare(i?&cast[i-1].animation:anim,body->pitch,i,mission && (i?!cast[i-1].unarmed:!unarmed),now);
         visible|=1u<<i;
     }
-    actor_finish();
+    if(!mission)start_shadows(visible,camera);
+    // The player last: the others can be skinned on the second core meanwhile.
+    for (unsigned n=1;n<=instances;n++) {
+        unsigned i=n%instances;const Player *body=i?&cast[i-1].body:p;
+        if(visible&(1u<<i))
+            actor_prepare(i?&cast[i-1].animation:anim,body->pitch,i,mission && (i?!cast[i-1].unarmed:!unarmed),now);
+    }
     draw_timing.skin=svcGetSystemTick()-section;section=svcGetSystemTick();
     async_log_watch("effects");
-    if(!mission){prepare_shadows(visible,camera);glow_prepare(camera);campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
+    if(!mission){glow_prepare(camera);campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
     effects_prepare(fx,camera,zoom,!mission && director.controls && director.can_use);
     draw_timing.effects=svcGetSystemTick()-section;
     float slider=osGet3DSliderState();
@@ -751,7 +767,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     // the targets, and a last frame that filled at most half of its half.
     bool record=ahead && recorder.base && slider>0 && stereo_active && right_target && gfxIs3D() &&
         gfxGetScreenFormat(GFX_TOP)==GSP_BGR8_OES && target->frameBuf.width==240 && last_words<recorder.size/4;
-    if(ahead && !record && !begin_drawing())return;
+    if(ahead && !record && !begin_drawing()){actor_finish();return;}
     section=svcGetSystemTick();
     async_log_watch("draw-commands");
     if(record)record_begin();
@@ -774,6 +790,9 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     native_texture_blend_mips(!stereo_active);
     gfxSet3D(stereo_active);
     }
+    // Without recording, the GPU starts on the first eye while the second one is prepared.
+    if(!record && stereo_active)actor_finish();
+    if(!mission)finish_shadows();
     C3D_FVec eye=FVec3_New(camera->eye.x,camera->eye.y,camera->eye.z);
     C3D_FVec aim=FVec3_Add(eye,FVec3_New(camera->forward.x,camera->forward.y,camera->forward.z));
     C3D_Mtx view;
@@ -804,6 +823,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
         Mtx_PerspTilt(&lens,fov,400.f/240.f,clip,far_clip,true);
         draw_eye(target,&lens,&view,clip,p,anim,mission,cast,unarmed,visible,fx);
     } else draw_eye(target,&projection,&view,clip,p,anim,mission,cast,unarmed,visible,fx);
+    actor_finish();
     draw_timing.commands=svcGetSystemTick()-section;
     if(record){
         if(!begin_drawing()){recorder.on=false;return;}

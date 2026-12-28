@@ -34,6 +34,9 @@ bool scene_ground(Point feet,Hit *hit);
 bool scene_floor_trace(Point from,float length,Hit *hit);
 bool scene_support_trace(Point from,float length,Hit *hit);
 unsigned scene_floor_patch(const Hit *floor,float radius,Point *vertices,unsigned capacity);
+// The floor trace and patch again, for the second core during rendering.
+bool scene_shadow_trace(Point from,float length,Hit *hit);
+unsigned scene_shadow_patch(const Hit *floor,float radius,Point *vertices,unsigned capacity);
 unsigned scene_wall_patch(const Hit *floor,float radius,Point *vertices,unsigned capacity);
 bool scene_fell_outside(Point feet,Point last_ground);
 typedef struct {float x,z;} HorizontalVelocity;
