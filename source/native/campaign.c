@@ -355,7 +355,7 @@ static void action(unsigned id,const char *op,const char *const *args,unsigned c
             bool floating=!strcmp(op,"a_playfloating3dsound");
             Point pos=director.state[id].position;
             if(floating && !(director.def[id].flags&4))director_pose(id,&pos,NULL,NULL);
-            bank_attached_sound(id,args[0],args[1],pos,!floating,explicit_3d,count>2?args[2]:"");
+            bank_script_sound(id,args[0],args[1],pos,!floating,explicit_3d,count>2?args[2]:"");
         }else bank_sound(id,args[0],args[1]);
     }
     if(log_file && (!strcmp(op,"gm_init") || !strcmp(op,"mpgnm_pickupnote") || !strcmp(op,"gm_setplayercontrols") ||
@@ -2454,7 +2454,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             pending_reload=-1;
             async_log_watch(NULL);
             ui_weapon_close();gyro_set_active(false);
-            finish_autosave();bank_pause(true);
+            finish_autosave();bank_pause(true);bank_interlude("max_payne",1);
             bool can_save=!player->dead && (!game_save_limit() || game_run.saves<game_save_limit());
             CampaignPause pause={.player=&p,.animation=&anim,.effects=&fx,.entry=camera,.zoom=rendered_zoom};
             // Keep a frozen dive in frame when the torso is below standing height.
@@ -2468,7 +2468,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                 for(unsigned i=0;i<3;i++)localization_read(journal_state.items[i],items[i],sizeof items[i]);
                 localization_read(journal_state.caption,message,sizeof message);ui_journal(task,items,message);choice=UI_RESUME;
             }
-            bank_pause(false);
+            bank_interlude(NULL,1);bank_pause(false);
             if(choice==UI_SAVE) {
                 if(game_save_limit())game_run.saves++;
                 if(!store_state(ui_save_slot,stage,&p,&jump,&anim,cooldown)){

@@ -36,7 +36,7 @@ static struct {
 	int slot;
 	bool in_menu, in_campaign, movies, comics, god;
 	float hp, slider;
-	bool turn, move; float yaw; Point to; // "yaw" / "place", applied where the game takes over its player for a frame
+	bool turn, move; float yaw; Point to; int room; // "yaw" / "place", applied where the game takes over its player for a frame
 	bool linked, drew;
 	u64 last;
 	// "mark" ... "report"
@@ -44,7 +44,7 @@ static struct {
 	Sum ms, gpu, busy, skin, effects, commands, read, still; // read / still: skinning in frames with / without animation reads from the SD card
 	unsigned read_frames, reads, slow_logged;
 	u64 last_reads;
-} t = {.slider = -1};
+} t = {.slider = -1, .room = -1};
 
 float hwtest_slider(void) { return t.slider >= 0 ? t.slider : osGet3DSliderState(); }
 
@@ -210,6 +210,20 @@ static void fight(int n) {
 	say("FIGHT brought=%d", brought);
 }
 
+// "audio": what is heard. "goto <object>": put Max where an object of the level is.
+unsigned hwtest_playing(unsigned slot, char *out, size_t n);
+static void audio(void) {
+	char s[160]; unsigned n = 0;
+	for (unsigned i = 0; i < 8; i++) if (hwtest_playing(i, s, sizeof s)) { say("AUDIO %s", s); n++; }
+	say("AUDIO voices=%u narration=%s", n, ndspChnIsPlaying(3) ? "playing" : "silent");
+}
+static void go_to(const char *name) {
+	const unsigned id = playing() ? director_find(name) : DIRECTOR_NONE;
+	if (id >= director.count) { say("hwtest: goto %s: no such object", name); return; }
+	t.room = director.state[id].room; t.to = director.state[id].position; t.move = true;
+	say("hwtest: going to %s, room %d", name, t.room);
+}
+
 // ---------------------------------------------------------------- script
 static void begin(const char *stage, int slot) {
 	snprintf(t.stage, sizeof t.stage, "%s", stage);
@@ -248,6 +262,8 @@ static void command(const char *line) { // sets t.step when it takes time
 		if ((x ^ (int)experiment) & 512) single_vertex_pages += x & 512 ? 1 : -1;
 		experiment = (unsigned)x; return;
 	}
+	else if (!strcmp(line, "audio")) { audio(); return; }
+	else if (sscanf(line, "goto %63s", a) == 1) { go_to(a); return; }
 	else if (!strcmp(line, "where")) { where(); return; }
 	else if (sscanf(line, "%d %63s", &f, a) == 2) t.keys = hwtKeys(a);
 	else { say("hwtest: script line not understood: %s", line); return; }
@@ -278,7 +294,7 @@ bool __wrap_aptMainLoop(void) {
 	if (!hwtFrame()) return false;
 	if (t.god && playing() && !director.state[0].dead) { if (director.state[0].hp > t.hp) t.hp = director.state[0].hp; director.state[0].hp = t.hp; }
 	if (playing() && t.turn) { director.state[0].yaw = t.yaw; t.turn = false; }
-	if (playing() && t.move) { director.state[0].position = t.to; t.move = false; }
+	if (playing() && t.move) { director.state[0].position = t.to; if (t.room >= 0) director.state[0].room = (u16)t.room; t.room = -1; t.move = false; }
 	if (!__real_aptMainLoop()) return false;
 	return !(t.pending && (t.in_menu || t.in_campaign)); // unwinds to the title menu, which starts the asked stage
 }

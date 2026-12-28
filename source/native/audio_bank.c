@@ -11,7 +11,7 @@
 #include <string.h>
 enum { FIRST_CHANNEL=4,VOICE_COUNT=8,SAMPLES=2048,BUFFERS=3 };
 typedef struct {char key[80];uint32_t at,bytes;float gain;uint32_t flags;} Record;
-typedef struct {unsigned owner,room;Point position;bool spatial,follow;uint8_t bone;} Emitter;
+typedef struct {unsigned owner,room;Point position;bool spatial,follow;uint8_t bone;bool carries;} Emitter;
 typedef struct {
     const Record *clip;Emitter emitter;
     double start;
@@ -188,6 +188,9 @@ static unsigned sound_bone(const char *name){
     for(unsigned i=0;i<sizeof attachment_names/sizeof *attachment_names;i++)if(!strcmp(name,attachment_names[i]))return i;
     return sizeof attachment_names/sizeof *attachment_names;
 }
+// Levels call out from behind closed doors and from rooms further on, such as
+// the scream upstairs in the prologue. The recordings are already muffled.
+enum { SCRIPT_REACH=40 };
 static bool sound_levels(const Emitter *e,float *pan,float *attenuation){
     *pan=0;*attenuation=1;
     if(!e->spatial)return true;
@@ -203,7 +206,8 @@ static bool sound_levels(const Emitter *e,float *pan,float *attenuation){
         else director_pose(e->owner,&pos,NULL,NULL);
     }
     float distance;
-    if(!campaign_sound_path(listener_room,listener,room,pos,director.exits,&apparent,&distance))return false;
+    if(!campaign_sound_path(listener_room,listener,room,pos,director.exits,&apparent,&distance) &&
+       (!e->carries || !campaign_sound_reach(listener_room,listener,room,pos,director.exits,SCRIPT_REACH,&apparent,&distance)))return false;
     float dx=apparent.x-listener.x,dz=apparent.z-listener.z;
     *pan=(cosf(heading)*dx-sinf(heading)*dz)/fmaxf(1,hypotf(dx,dz));
     *attenuation=1/(1+.13f*distance);return true;
@@ -309,6 +313,30 @@ void bank_music(const char *name) {
     if(r)play(0,r,(Emitter){0},0,1,0,0);
     else if(!name[0] || !strcmp(name,"none"))silence(0);
 }
+// The menu and the graphic novels have music of their own. What the level was
+// playing, or was just told to play, goes on from the same place afterwards,
+// and each of the two pieces carries on where it stopped last time.
+static bool interlude;
+void bank_interlude(const char *name,float level){
+    static const Record *kept,*piece[2];
+    static uint32_t kept_at,left_at[2];
+    static unsigned which;
+    if(!ready)return;
+    if(interlude){
+        interlude=false;
+        left_at[which]=voices[0].clip==piece[which]?voices[0].offset:0;
+        if(kept)play(0,kept,(Emitter){0},0,1,kept_at,0);
+        else silence(0);
+    }
+    if(!name)return;
+    char key[80];if(snprintf(key,sizeof key,"music/%s",name)>=(int)sizeof key)return;
+    const Record *r=find_clip(key);if(!r)return;
+    kept=voices[0].clip;kept_at=kept?voices[0].offset:0;
+    which=piece[0]!=r && (piece[1]==r || piece[0]);
+    if(piece[which]!=r){piece[which]=r;left_at[which]=0;}
+    interlude=true;music_level=level;
+    play(0,r,(Emitter){0},0,1,left_at[which],0);
+}
 static unsigned effect_slot(float strength,bool immediate){
     unsigned quiet=0,oldest=1;
     for(unsigned i=1;i<VOICE_COUNT;i++){
@@ -349,6 +377,7 @@ static void effect(Emitter e,const char *group,const char *name,bool force_spati
     char key[80];if(snprintf(key,sizeof key,"%s/%s",group,name)>=(int)sizeof key)return;
     const Record *r=find_clip(key);if(!r)return;
     e.spatial=e.spatial && (force_spatial || (r->flags&2));
+    e.carries=e.carries && !(r->flags&1);
     if(e.spatial){
         if(r->flags&1)for(unsigned i=0;i<scene_count;i++){
             if(sounds[i].emitter.owner==e.owner && sounds[i].emitter.bone==e.bone && !strcmp(sounds[i].clip->key,key))return;
@@ -377,14 +406,18 @@ void bank_impact_sound(unsigned owner,unsigned room,Point point,const char *key,
     char sound[80];snprintf(sound,sizeof sound,"%s/%s",key,material);
     if(!strcmp(material,"default") || !find_clip(sound))snprintf(sound,sizeof sound,"%s",key);
     char *name=strchr(sound,'/');if(!name)return;
-    *name++=0;effect((Emitter){owner,room,point,true,false,0},sound,name,true);
+    *name++=0;effect((Emitter){owner,room,point,true,false,0,false},sound,name,true);
 }
 void bank_scene_sound(unsigned owner,const char *group,const char *name,Point pos,bool follow,bool force_spatial){
     bank_attached_sound(owner,group,name,pos,follow,force_spatial,"");
 }
 void bank_attached_sound(unsigned owner,const char *group,const char *name,Point pos,bool follow,bool force_spatial,const char *bone){
     if(owner>=director.count)return;
-    effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone)},group,name,force_spatial);
+    effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone),false},group,name,force_spatial);
+}
+void bank_script_sound(unsigned owner,const char *group,const char *name,Point pos,bool follow,bool force_spatial,const char *bone){
+    if(owner>=director.count)return;
+    effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone),true},group,name,force_spatial);
 }
 typedef struct {char key[80];Point pos;uint16_t owner,room;uint8_t follow,bone,padding[2];} SavedAmbient;
 _Static_assert(sizeof(SavedAmbient)==100,"Ambient checkpoint layout");
@@ -412,7 +445,7 @@ bool bank_restore_ambient(const void *data,size_t bytes){
         if(!memchr(s.key,0,sizeof s.key) || s.owner>=director.count || s.follow>1 ||
            !isfinite(s.pos.x) || !isfinite(s.pos.y) || !isfinite(s.pos.z)){free(restored);return false;}
         const Record *r=restored?find_clip(s.key):NULL;
-        if(r && (r->flags&1))restored[used++]=(SceneSound){.clip=r,.emitter={s.owner,s.room,s.pos,true,s.follow!=0,s.bone},.start=now,.token=token()};
+        if(r && (r->flags&1))restored[used++]=(SceneSound){.clip=r,.emitter={s.owner,s.room,s.pos,true,s.follow!=0,s.bone,false},.start=now,.token=token()};
     }
     for(unsigned i=1;i<VOICE_COUNT;i++)if(voices[i].clip && voices[i].emitter.spatial)silence(i);
     free(sounds);sounds=restored;scene_count=used;scene_capacity=restored?count:0;
@@ -436,6 +469,7 @@ void bank_time_scale(float scale) {
     if(ready)for(unsigned i=1;i<VOICE_COUNT;i++)if(voices[i].clip)ndspChnSetRate(FIRST_CHANNEL+i,22050*scale);
 }
 void bank_tick(void) {
+    if(ready && paused && interlude && voices[0].clip){mix(0,0,1);fill(0);}
     if(!ready || paused)return;
     double now=sound_time();
     for(unsigned i=0;i<VOICE_COUNT;i++)if(voices[i].clip && !voices[i].token){mix(i,0,1);fill(i);}

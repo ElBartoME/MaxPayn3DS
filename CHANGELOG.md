@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Graphic novels turn their pages and end by themselves once the narration is over, and play their own music. Pages load ahead, so turning one no longer pauses the picture or the music.
+- Play the main menu music while the game is paused. The level's music goes on from where it stopped.
+- Hear scripted sounds from rooms further away, such as the scream when going upstairs in the prologue.
+- Keep changed settings after a restart. Only the first change was ever stored.
+
 ## 0.4.6 — 2026-12-25
 
 - Fix a Ragna Rock fight where an enemy stranded on the upper level could keep Jack Lupino from appearing. Pursuing enemies can now drop to a lower route after checking that they can land safely.

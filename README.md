@@ -68,7 +68,7 @@ Under **Options → Sound → Voice**, choose Russian or English when both audio
 
 ### Graphic novel
 
-Panels fade in with the narration using the timing from your Xbox copy. Press **A** or tap **Show Full Page** to reveal the rest without interrupting the audio. Once the full page is visible, **A** advances. **X** toggles zoom and the **D-Pad** pans while zoomed. **B** closes a single page or skips the sequence. The supported PAL disc defaults to a Russian interface. The supported English NTSC disc defaults to English.
+Panels fade in with the narration using the timing from your copy of the game, over the graphic novel music. Pages turn by themselves a second after the narration ends. Press **A** or tap **Show Full Page** to reveal the rest without interrupting the audio. Once the full page is visible, **A** advances. **X** toggles zoom and the **D-Pad** pans while zoomed. **B** closes a single page or skips the sequence. The supported PAL disc defaults to a Russian interface. The supported English NTSC disc defaults to English.
 
 ## Easy build — Windows and macOS
 

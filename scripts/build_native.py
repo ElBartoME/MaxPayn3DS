@@ -60,8 +60,9 @@ def build_hwtest():
             file = hooks/'hwtest.c'
         else:
             own = list(flags)
-            file = source/(name+'.c')
+            file = hooks/'audio_report.c' if name=='audio_bank' else source/(name+'.c')
             if name in ('main','room'): own += ['-include',str(hooks/'hwtest_config.h')]
+            if name == 'audio_bank': own += ['-I'+str(source),'-Wno-old-style-declaration']
             if name == 'async_log': own.append('-Wno-incompatible-pointer-types')  # newer newlib: funopen takes size_t
         subprocess.run([gcc,*own,'-c',file,'-o',build/(name+'.o')],check=True)
         return build/(name+'.o')
