@@ -1212,7 +1212,31 @@ void director_tick(float dt) {
     ++prog.stamp;
     for(unsigned i=0;i<director.count;i++) if(prog.def[i].prop!=DIRECTOR_NONE) world_motion(prog.def[i].prop,0);
 }
-static unsigned nearest_switch(Point center,unsigned room){
+// What pressing the button on a switch would do now: nothing, something, or
+// something it can do only once because it then turns itself off.
+static unsigned switch_answer(unsigned id){
+    const EntityDef *d=prog.def+id;unsigned activate=text_id("t_activate");
+    bool acts=false,once=false;
+    for(unsigned i=d->first_event;i<d->first_event+d->events;i++){
+        const Event *e=prog.events+i;
+        if(e->type!=EV_ENTITY || e->key!=activate || !e->count ||
+           (e->condition!=DIRECTOR_NONE && e->condition!=director.state[id].state))continue;
+        for(unsigned j=e->first;j<e->first+e->count;j++){
+            const Message *m=prog.messages+j;
+            if(m->count && prog.by_name[m->target]==id && !strcmp(director_text(m->op),"t_enable") && !truth(director_text(m->args[0])))once=true;
+            else acts=true;
+        }
+    }
+    return acts?1+once:0;
+}
+// The original only offers what lies within 65 degrees of where Max looks
+// (UseTriggerAngle 130). Of several objects in reach, the one he faces wins:
+// a radio must not lose to the cabinets beside it. Right on top of an object
+// its direction means nothing. A note or a radio works once, so it comes before
+// a drawer that only ever rattles, and a switch without an answer never counts:
+// the lid of a crate waits for the note on it and must not use itself up before.
+static unsigned faced_switch(Point center,unsigned room,float yaw){
+    const float si=sinf(yaw),co=cosf(yaw);
     unsigned nearest=DIRECTOR_NONE;
     float best=INFINITY;
     for(unsigned j=0;j<prog.use_count;j++){
@@ -1225,7 +1249,13 @@ static unsigned nearest_switch(Point center,unsigned room){
         Point pos;director_pose(id,&pos,NULL,NULL);
         float x=pos.x-contact.x,y=pos.y-contact.y,z=pos.z-contact.z;
         float flat=x*x+z*z,reach=radius+1.1f,distance=flat+y*y;
-        if(flat<=reach*reach && fabsf(y)<radius+1 && distance<best){nearest=id;best=distance;}
+        if(flat>reach*reach || fabsf(y)>=radius+1)continue;
+        float ahead=flat>.35f*.35f?(x*si+z*co)/sqrtf(flat):1;
+        if(ahead<.4226f)continue;
+        unsigned answer=switch_answer(id);
+        if(!answer)continue;
+        distance=sqrtf(distance)*(1.5f-ahead)*(answer==2?.5f:1);
+        if(distance<best){nearest=id;best=distance;}
     }
     return nearest;
 }
@@ -1233,7 +1263,7 @@ bool director_player(Player *p,unsigned room,bool use) {
     return director_player_move(p,room,use,-1);
 }
 bool director_player_move(Player *p,unsigned room,bool use,int panel) {
-    prog.activator=0;director.can_use=false;
+    prog.activator=0;director.can_use=false;director.use_target=DIRECTOR_NONE;
     EntityState *player=director.state;player->position=p->position;player->room=room;player->yaw=p->yaw;
     Point center=p->position;center.y+=.9f;
     for(unsigned i=1;i<director.count;i++) {
@@ -1292,12 +1322,12 @@ bool director_player_move(Player *p,unsigned room,bool use,int panel) {
        player->position.y!=p->position.y || player->position.z!=p->position.z){
         director.can_use=false;return false;
     }
-    unsigned nearest=nearest_switch(center,room);
-    director.can_use=nearest!=DIRECTOR_NONE;
+    unsigned nearest=faced_switch(center,room,p->yaw);
+    director.use_target=nearest;director.can_use=nearest!=DIRECTOR_NONE;
     if(!use || !director.can_use)return false;
     director_event(nearest,EV_ENTITY,"t_activate");
     Point updated=player->position;updated.y+=.9f;
-    director.can_use=director.controls && !player->dead && player->room==room && nearest_switch(updated,room)!=DIRECTOR_NONE;
+    director.can_use=director.controls && !player->dead && player->room==room && faced_switch(updated,room,player->yaw)!=DIRECTOR_NONE;
     return true;
 }
 void director_character_contacts(void) {
