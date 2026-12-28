@@ -4,9 +4,9 @@
 
 **This fork converts the Windows version of Max Payne.** All levels, graphics, sounds and graphic novels come from your installed Windows game; nothing from the Xbox version is mixed in. It needs a **New 3DS**. The original project, made for the Xbox version, is [regularfoot/MaxPayn3DS](https://github.com/regularfoot/MaxPayn3DS).
 
-**0.4.6** fixes a progression blocker in the Ragna Rock boss fight and adds local lighting from gunfire, fire and explosions on New 3DS. [Full changelog](CHANGELOG.md) · [Graphics roadmap](docs/graphics-roadmap.md)
+**0.4.7** fixes the decontamination chamber in Part III, Chapter 3. If the door stayed shut after the mines exploded, update and reload a save from before the shot. [Full changelog](CHANGELOG.md) · [Graphics roadmap](docs/graphics-roadmap.md)
 
-[Build on Windows or macOS](#easy-build--windows-and-macos) · [What this fork changes](#what-this-fork-changes) · [Original 0.4.6 for the Xbox version](https://github.com/regularfoot/MaxPayn3DS/archive/refs/tags/v0.4.6.zip)
+[Build on Windows or macOS](#easy-build--windows-and-macos) · [What this fork changes](#what-this-fork-changes) · [Original 0.4.7 for the Xbox version](https://github.com/regularfoot/MaxPayn3DS/archive/refs/tags/v0.4.7.zip)
 
 ![MaxPayn3DS — a comic portrait of Max beside subway and shoot-dodge gameplay screenshots](docs/maxpayn3ds-poster.png)
 

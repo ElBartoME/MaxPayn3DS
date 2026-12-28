@@ -32,6 +32,7 @@ static bool crouched[3];
 bool campaign_actor_crouched(unsigned id){assert(id<director.count);return crouched[id];}
 static const CampaignExit door={.id=0,.room=1,.normal={0,0,-1}};
 static float wall_x;
+static int wall_prop=17;
 static bool ground;
 static unsigned clip_bounces,clip_stops;
 static unsigned shell_bounces,shell_stops;
@@ -116,7 +117,7 @@ bool campaign_ray_wall(unsigned room,Point from,Point direction,float limit,Hit 
     float d=(wall_x-from.x)/direction.x;
     if(d<0 || d>limit)return floor;
     *hit=(Hit){{wall_x,from.y+d*direction.y,from.z+d*direction.z},{-1,0,0},d,0};
-    *prop=17;return true;
+    *prop=wall_prop;return true;
 }
 static bool projectile_shelf;
 bool campaign_support_trace(unsigned room,Point from,float length,Hit *hit,int *prop){
@@ -570,6 +571,23 @@ int main(int argc,char **argv){
             for(unsigned f=0;f<300 && campaign_projectiles[0].active;f++)combat_tick(1.f/60,&fx);
             assert((states[1].hp<1000)==(scenario!=1));
         }
+        // In the second airlock, a chain blast reaches a mine whose pivot
+        // lies on the mounting wall. A separate panel or earlier wall still
+        // shields it. A character gets no endpoint exception.
+        const struct {int wall;float x;bool actor,damaged;} mounts[]={
+            {-1,1.f,false,true}, {-1,.9999f,false,true},
+            {-1,.99f,false,false}, {17,1.f,false,false}, {-1,1.f,true,false}
+        };
+        for(unsigned i=0;i<sizeof mounts/sizeof *mounts;i++){
+            defs[1].flags=mounts[i].actor?4:16;
+            defs[1].prop=mounts[i].actor?DIRECTOR_NONE:18;
+            assert(open_fixture());wall_x=mounts[i].x;wall_prop=mounts[i].wall;
+            states[1]=(EntityState){.enabled=true,.room=1,.position={1,mounts[i].actor?0:.9f,0},.hp=1000};
+            assert(combat_launch("damage_mine",0,1,(Point){.1f,.9f,0},(Point){1,0,0}));
+            for(unsigned f=0;f<10 && campaign_projectiles[0].active;f++)combat_tick(1.f/60,&fx);
+            assert((states[1].hp<1000)==mounts[i].damaged);
+        }
+        wall_prop=17;
         defs[1].flags=4;defs[1].prop=DIRECTOR_NONE;
         wall_x=0;director.exits[0]=true;states[1].enabled=false;
         puts("Grenade noise and damage cross an open doorway. Cover blocks damage and a closed doorway blocks both.");

@@ -339,7 +339,11 @@ static bool clear_segment(unsigned room,Point start,Point dir,float distance,int
     Hit hit;int prop;
     bool blocked=blast?campaign_ray_blast(room,start,dir,distance,&hit,&prop):
                        campaign_ray_projectile(room,start,dir,distance,false,&hit,&prop);
-    return !blocked || (target_prop>=0 && prop==target_prop);
+    if(!blocked || (target_prop>=0 && prop==target_prop))return true;
+    // A wall-mounted prop can have its origin exactly on its mounting face.
+    // Use the ray's 1 mm contact tolerance only at the final blast endpoint.
+    // Keep intervening geometry, door panels and actor cover opaque.
+    return blast && target_prop>=0 && prop<0 && hit.distance>=distance-.001f;
 }
 static bool sight_clear_to_prop(unsigned current,Point start,Point dir,float distance,const CampaignExit *exit,int target_prop,bool blast){
     if(!exit)return clear_segment(current,start,dir,distance,target_prop,blast);
