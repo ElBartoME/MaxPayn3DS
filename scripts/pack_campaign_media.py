@@ -103,7 +103,7 @@ def apply_objective_translation(table, path):
         target = table/(key+'.txt')
         if not target.is_file():
             raise ValueError(f'Translation key is absent from the supplied disc: {key}')
-        target.write_text(text+'\n', encoding='utf-8')
+        target.write_text(text+'\n', encoding='utf-8', newline='\n')
 
 
 def pack(disc,source,out):
@@ -141,7 +141,7 @@ def pack(disc,source,out):
         text = format_controls(key, body)
         if is_pc(disc):
             text = replace_keyboard(text)
-        (table / (key + '.txt')).write_text(text + '\n', encoding='utf-8')
+        (table / (key + '.txt')).write_text(text + '\n', encoding='utf-8', newline='\n')
     if path := os.getenv('MP_OBJECTIVE_TRANSLATION'):
         apply_objective_translation(table, path)
     from pack_campaign_text import pack as pack_text

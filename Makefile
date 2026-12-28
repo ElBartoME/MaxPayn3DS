@@ -88,6 +88,7 @@ test: build/host/test-mesh-order build/host/test-mesh-split build/host/test-nati
 	./build/host/test-native-nav
 	./build/host/test-native-voice
 	./build/host/test-pose-frame-cache
+	python3 tests/test_campaign_text.py
 	python3 tests/test_voice_bank.py
 	python3 tests/test_comic_audio.py
 	$(ASSET_PYTHON) tests/test_comic_panels.py
