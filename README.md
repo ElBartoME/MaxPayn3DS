@@ -74,8 +74,10 @@ Panels fade in with the narration using the timing from your Xbox copy. Press **
 
 The click-to-build scripts are in the **current repository ZIP**. They prepare a
 private Python environment and conversion tools automatically, then build the
-same **complete, self-contained 3DSX** used by previous releases. No separate
-game-data file is installed on the console.
+game for your SD card. From an Xbox image this is the same **complete,
+self-contained 3DSX** as in previous releases. The Windows version becomes a
+small `maxpayne.3dsx` and a `campaign` folder beside it, so that most updates
+replace only the small file. The two belong together: always keep both.
 
 1. [Download the current project ZIP](https://github.com/regularfoot/MaxPayn3DS/archive/refs/heads/main.zip) and **extract the entire folder**.
 2. **Windows version:** put your installed `Max Payne` folder (with `maxpayne.exe` and the `x_*.ras` files) beside the launchers. It is only read, never changed. Copies whose `maxpayne.exe` is encrypted by a store cannot be read. The larger Windows maps currently need the extra memory of a **New 3DS**; an Old 3DS needs the Xbox version.
@@ -84,7 +86,7 @@ game-data file is installed on the console.
 4. Wait for **Ready!** First launch downloads tools; disc conversion can take a while. It needs an internet connection and at least 12 GiB free space. If interrupted, rerun the same launcher to resume completed conversion steps.
 5. Copy the **`3ds` folder inside `installed`** to the **root of your SD card**. Keep your saves and settings. Launch through HBL or follow the HOME Menu instructions below.
 
-The installer puts `maxpayne.3dsx`, `maxpayne.smdh` and the matching `MaxPayn3DS-Mini.cia` in `3ds/maxpayne/`. HBL players can skip the CIA.
+The installer puts `maxpayne.3dsx`, `maxpayne.smdh`, the matching `MaxPayn3DS-Mini.cia` and, for the Windows version, the `campaign` folder in `3ds/maxpayne/`. HBL players can skip the CIA.
 
 The two [verified disc revisions](#build-and-install) keep their original defaults
 (Russian for the tested PAL copy and English for NTSC-U). The installer also
@@ -103,7 +105,7 @@ port code is included as a build input, without any Xbox resources.
 
 ### HOME Menu
 
-1. Keep the **full game** at `/3ds/maxpayne/maxpayne.3dsx` on your SD card. Mini reads its resources directly from this file.
+1. Keep the **full game** at `/3ds/maxpayne/maxpayne.3dsx` on your SD card, with its `campaign` folder if there is one. Mini reads its resources directly from there.
 2. On a 3DS with custom firmware, open **FBI → SD → 3ds → maxpayne** and install **MaxPayn3DS-Mini.cia**.
 3. Return to the HOME Menu and launch MaxPayn3DS. Both launch methods share your saves and settings.
 
