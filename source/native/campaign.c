@@ -480,12 +480,12 @@ static Point death_camera_pivot(Point feet,float elapsed,float duration){
 }
 static bool local_cast(const Player *player,const Camera *camera,const Point *subject,Enemy render[],unsigned *count) {
     Point pivot=player->position;pivot.y+=player->crouched?.91f:1.42f;
-    bool follow=(director.controls || director.state[0].dead || director.skip_death_view) && director.state[0].room==campaign_room_id();
+    bool follow=(!director_cut() || director.state[0].dead || director.skip_death_view) && director.state[0].room==campaign_room_id();
     const Point *feet=follow && (!death_camera() || director.skip_death_view)?&player->position:NULL;
     if(subject){pivot=*subject;follow=true;}
     // A DO camera retains its authored room while its animation can fly through
     // a portal. Resolve the eye from that camera's anchor, not Max's remote room.
-    bool scripted=!follow && !director.controls && director.camera<director.count;
+    bool scripted=!follow && director_camera_live();
     if(scripted){
         pivot=director.def[director.camera].position;follow=true;
     }
@@ -515,7 +515,7 @@ static bool local_cast(const Player *player,const Camera *camera,const Point *su
             // A room may be reachable through several different openings.
             // Skin its cast only on paths that can actually get a stencil.
             // Bodies straddling a doorway use the parent's stencil instead.
-            if(portal && director.controls && !director.state[0].dead){
+            if(portal && !director_cut() && !director.state[0].dead){
                 if(!views[portal])views[portal]=campaign_cast_view(portal,camera,slope)?1:-1;
                 if(views[portal]<0 && campaign_body_view(portal,e->position,body.crouched)==portal)continue;
             }
@@ -1389,7 +1389,7 @@ bool campaign_actor_grounded_room(unsigned slot){
 uint32_t campaign_actor_light(unsigned slot) {
     const EntityState *e=director.state+(slot?actor_ids[slot-1]:0);
     uint32_t light=campaign_light(e->room,e->position);
-    if(!director.controls){
+    if(director_cut()){
         // A soft fill keeps faces readable in the low-key rooftop and house close-ups.
         uint32_t lit=0xff000000;
         for(unsigned i=0;i<3;i++){
@@ -1432,7 +1432,7 @@ ActorLight campaign_model_light(unsigned slot){
     unsigned id=slot?actor_ids[slot-1]:0;
     const EntityState *e=director.state+id;
     Player body={.position=e->position,.yaw=e->yaw,.crouched=campaign_actor_crouched(id)};
-    return room_model_light(e->room,&body,true,!director.controls);
+    return room_model_light(e->room,&body,true,director_cut());
 }
 static void draw_item(unsigned room,Point pos,float yaw,float roll,float spin,const char *category,const char *name,
                       int uniform,const C3D_Mtx *combined,const MotionStyle *animal,const C3D_Mtx *orientation) {
@@ -2166,7 +2166,7 @@ static bool restore_state(const SaveHeader *h,const Checkpoint *c,Player *p,Jump
         director.speed_target=extra->speed_target;director.speed_remaining=extra->speed_remaining;
     }
     memcpy(director.exits,c->exits,sizeof c->exits);memcpy(campaign_props,c->props,sizeof c->props);
-    director.speed=c->speed;director.controls=c->controls;director.camera=c->camera;director.widescreen=c->widescreen;
+    director.speed=c->speed;director.controls=c->controls;director.camera=c->camera;director.camera_time=0;director.widescreen=c->widescreen;
     if(c->path.path!=DIRECTOR_NONE && (camera_path_duration(c->path.path)<=0 || c->path.owner>=director.count))return false;
     presentation_restore(c->presentation,c->widescreen);director.path=c->path;
     // Older checkpoints may have been written while the kill camera hid the HUD.
@@ -2815,7 +2815,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
         for(unsigned i=0;i<director.count;i++)if(visuals[i].default_weapon)visuals[i].seconds+=dt;
         particles_tick(dt);combat_tick(dt,&fx);tick_casings(dt);
         if(player->dead)continue;
-        if(fx.camera_cue && director.controls)play_effect_camera(fx.camera_cue,false);
+        if(fx.camera_cue && !director_cut())play_effect_camera(fx.camera_cue,false);
         if(player->hp<before_combat){
             since_hit=0;hud_dirty=true;
             if(ui_settings.slow_assist && director.controls && director.player_slow && player->hp>0 &&
@@ -2869,7 +2869,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             death_orbit=(DeathCamera){0};
         }
         bool relative_effect=director.path.key==DIRECTOR_NONE && !director.path.parented;
-        bool gameplay_camera=director.controls && (director.path.path==DIRECTOR_NONE || relative_effect) && !player->dead;
+        bool gameplay_camera=!director_cut() && (director.path.path==DIRECTOR_NONE || relative_effect) && !player->dead;
         if(gameplay_camera && gun==SNIPER && gun==previous_gun && (down&KEY_A) && !used_object){
             interaction=MOTION_SCOPE;inventory.zoom=inventory.zoom==4?1:inventory.zoom*2;hud_dirty=true;
         }
@@ -2878,7 +2878,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             scene_camera_sweep(&camera,&p,0,camera_obstacle);
         }else if(death_view){
             camera=(Camera){0};
-        }else if(!director.controls && director.camera<director.count) {
+        }else if(director_camera_live()) {
             Point origin,forward,up;director_pose(director.camera,&origin,&forward,&up);
             scene_script_camera(&camera,origin,forward,up);
         } else if(view_zoom>1) scene_scope(&camera,&p);
@@ -2911,7 +2911,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                 scene_camera_sweep(&camera,&p,0,camera_obstacle);
             }
         }
-        if(!director.controls || death_view)bank_listener(director_view_room(),camera.eye,atan2f(camera.forward.x,camera.forward.z));
+        if(director_cut() || death_view)bank_listener(director_view_room(),camera.eye,atan2f(camera.forward.x,camera.forward.z));
         Enemy render[CAST_SLOTS]={0};
         if(!(ok=local_cast(&p,&camera,death_view && !director.skip_death_view?&subject:NULL,render,&count) && prepare_models(count))) break;
         for(unsigned k=0;k<count;k++){

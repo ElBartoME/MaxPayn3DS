@@ -698,6 +698,8 @@ static void execute(const Message *m,unsigned owner) {
     else if(!strcmp(op,"gm_setplayercontrolledslowmotion")) director.player_slow=on;
     else if(!strcmp(op,"gm_setplayercontrols")) {
         prog.opening_timer=NULL;director.controls=on;
+        // A hundred seconds means "until released". Play never waits for that.
+        if(on && director.camera_time>20)director.camera_time=0;
     }
     else if(!strcmp(op,"gm_enablewidescreen")) director.widescreen=on;
     else if(!strcmp(op,"gm_changeglobalgamespeed")) {
@@ -811,8 +813,12 @@ static void execute(const Message *m,unsigned owner) {
             if(amount>0)activate_character(target,true);
         } else if(!strcmp(op,"c_sendspecial")) dispatch(target,EV_SPECIAL,0);
         else if(!strcmp(op,"cam_attachtodo")) {
-            if(amount>0) director.camera=target;
-            else if(director.camera==target) director.camera=DIRECTOR_NONE;
+            if(amount>0){director.camera=target;director.camera_time=amount;}
+            else{
+                // Any object can hand the picture back, not only the camera's own.
+                director.camera_time=0;
+                if(director.camera==target)director.camera=DIRECTOR_NONE;
+            }
         }
     }
     if(prog.external) prog.external(!strcmp(director_text(m->target),"righthandweapon")?owner:target,op,args,m->count);
@@ -939,7 +945,7 @@ static void survey_exits(void){
 }
 void director_open_views(void){
     // In play a closed door hides what lies behind it. Leave that room undrawn.
-    bool cut=!director.controls;
+    bool cut=director_cut();
     for(unsigned i=0;i<DIRECTOR_EXITS;i++)
         director.view_exits[i]=director.exits[i] || (!(exit_sides[i]&SIDE_CLOSES) && (cut || !(exit_sides[i]&SIDE_DOOR)));
 }
@@ -1026,10 +1032,20 @@ void director_camera_tick(float dt) {
     camera_events(path->key,start*rate,path->time*rate,false);
     if(path->time>=duration){uint16_t key=path->key;path->path=DIRECTOR_NONE;director.skip_death_view=false;camera_events(key,0,0,true);}
 }
+bool director_camera_live(void){
+    return director.camera<director.count && (!director.controls || (director.camera_time>0 && !director.state[0].dead));
+}
+// The attached time runs on the game clock, like the camera's own animation.
+// A cutscene keeps its last camera until a script replaces or releases it.
+static void camera_clock(float dt){
+    if(director.camera==DIRECTOR_NONE)return;
+    director.camera_time=fmaxf(0,director.camera_time-dt);
+    if(director.controls && director.camera_time<=0)director.camera=DIRECTOR_NONE;
+}
 unsigned director_view_room(void) {
     if(director.state[0].dead || (director.skip_death_view && director.path.path!=DIRECTOR_NONE))return director.state[0].room;
     if(director.path.path!=DIRECTOR_NONE && director.path.parented)return director.state[director.path.owner].room;
-    return director.state[!director.controls && director.camera<director.count?director.camera:0].room;
+    return director.state[director_camera_live()?director.camera:0].room;
 }
 // A script can replace or restart its own idle in a frame message. Stop the
 // outgoing interval immediately, including when the replacement uses the same KF2.
@@ -1130,6 +1146,7 @@ static bool prop_motion_blocked(unsigned prop,unsigned room,Affine candidate){
     return motion_collides(prop,room,candidate,m->invalid_contact?16:0,m->damaging);
 }
 void director_tick(float dt) {
+    camera_clock(dt);
     if(prog.opening_timer && (prog.opening_timer->clip!=prog.opening_clip || prog.opening_timer->reverse))
         release_opening_timer(prog.opening_timer);
     for(unsigned i=0;i<director.count;i++) {
