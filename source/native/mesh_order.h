@@ -4,6 +4,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Appends the distinct vertices of a triangle list to vertices, which holds *used
+// of them, and lists their numbers. from may lie in vertices, but not before *used.
+// table has slots entries, a power of two and more than count.
+static inline void mesh_share(void *vertices,unsigned stride,unsigned *used,const void *from,unsigned count,uint16_t *list,uint16_t *table,unsigned slots){
+    uint8_t *to=vertices;uint32_t word[8];
+    memset(table,255,slots*sizeof *table);
+    for(unsigned i=0;i<count;i++){
+        uint32_t hash=2166136261u;
+        memcpy(word,(const uint8_t*)from+i*stride,stride);
+        for(unsigned k=0;k<stride/4;k++)hash=(hash^word[k]^(word[k]>>15))*16777619u;
+        unsigned slot=(hash^(hash>>16))&(slots-1);
+        while(table[slot]!=UINT16_MAX && memcmp(to+table[slot]*stride,word,stride))slot=(slot+1)&(slots-1);
+        if(table[slot]==UINT16_MAX){table[slot]=*used;memcpy(to+*used*stride,word,stride);++*used;}
+        list[i]=table[slot];
+    }
+}
 // Reorders the triangles of an index list so that neighbours follow each other
 // and the GPU finds most corners in its small vertex cache (Sander, Nehab and
 // Barczak, "Fast Triangle Reordering for Vertex Locality", 2007). The triangles
