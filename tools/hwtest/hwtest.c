@@ -212,8 +212,52 @@ static void fight(int n) {
 	say("FIGHT brought=%d", brought);
 }
 
-// "duel <gun round> <metres>": put a living enemy of this level in front of Max and fire 500 rounds at the chest.
 #include "../../source/native/campaign_combat.h"
+// Towards the farthest wall, so that nothing stands in the way.
+static float open_way(const EntityState *p, float *yaw) {
+	float open = 0;
+	for (int k = 0; k < 32; k++) {
+		const Point from = {p->position.x, p->position.y + 1.18f, p->position.z}, to = {sinf(k * .19635f), 0, cosf(k * .19635f)};
+		Hit wall; int prop; float free = 60;
+		if (campaign_ray_projectile(p->room, from, to, 60, false, &wall, &prop)) free = hypotf(wall.point.x - from.x, wall.point.z - from.z);
+		if (free > open) { open = free; *yaw = k * .19635f; }
+	}
+	return open;
+}
+// "throw <gun round>": shoot the next living enemy in front of Max. "corpse": how far that body has travelled since.
+static struct { unsigned id; Point from; } thrown;
+static void throw_body(const char *round) {
+	if (!playing()) return;
+	const EntityState *p = director.state;
+	for (unsigned i = 1; i < director.count; i++) {
+		EntityState *e = director.state + i;
+		const char *gun = director_text(e->weapon);
+		if (!(director.def[i].flags & 4) || !e->enabled || e->dead || !gun || !gun[0] || !strcmp(gun, "none")) continue;
+		float yaw = p->yaw;
+		const float open = open_way(p, &yaw);
+		t.yaw = yaw; t.turn = true;
+		const Point way = {sinf(yaw), 0, cosf(yaw)};
+		e->room = p->room; e->position = p->position; e->position.x += 2 * way.x; e->position.z += 2 * way.z; e->yaw = yaw + 1.2f;
+		e->invulnerable = e->immortal = false;
+		Camera cam = {.eye = p->position, .forward = way, .right = {way.z, 0, -way.x}, .up = {0, 1, 0}};
+		cam.eye.y += 1.3f;
+		Point muzzle = {cam.eye.x + .3f * way.x, cam.eye.y, cam.eye.z + .3f * way.z};
+		static Effects fx;
+		const float slow = director.speed;
+		for (int n = 0; n < 100 && !e->dead; n++) { e->hp = 1; combat_hitscan(0, p->room, &cam, cam.eye, muzzle, 1, 50, 100, round, &fx); }
+		director.speed = slow;
+		thrown.id = i; thrown.from = e->position;
+		say("THROW %s with %s: dead=%d death=%u, wall at %.1f m", director_text(director.def[i].model), round, e->dead, director_death(e), open);
+		return;
+	}
+	say("THROW nobody left");
+}
+static void corpse(void) {
+	const EntityState *e = playing() && thrown.id ? director.state + thrown.id : NULL;
+	if (e) say("CORPSE %.2f m away, height %+.2f, room %u", hypotf(e->position.x - thrown.from.x, e->position.z - thrown.from.z), e->position.y - thrown.from.y, e->room);
+}
+
+// "duel <gun round> <metres>": put a living enemy of this level in front of Max and fire 500 rounds at the chest.
 static void duel(const char *round, float far) {
 	static Effects fx;
 	if (!playing()) return;
@@ -222,14 +266,8 @@ static void duel(const char *round, float far) {
 		EntityState *e = director.state + i;
 		if (!(director.def[i].flags & 4) || !e->enabled || e->dead || e->room != p->room) continue;
 		const EntityState was = *e;
-		// Towards the farthest wall, so that nothing but the spread decides.
-		float open = 0, yaw = 0;
-		for (int k = 0; k < 32; k++) {
-			const Point from = {p->position.x, p->position.y + 1.18f, p->position.z}, to = {sinf(k * .19635f), 0, cosf(k * .19635f)};
-			Hit wall; int prop; float free = 60;
-			if (campaign_ray_projectile(p->room, from, to, 60, false, &wall, &prop)) free = hypotf(wall.point.x - from.x, wall.point.z - from.z);
-			if (free > open) { open = free; yaw = k * .19635f; }
-		}
+		float yaw = 0;
+		const float open = open_way(p, &yaw); // nothing but the spread decides
 		const float s = sinf(yaw), c = cosf(yaw);
 		Camera cam = {.eye = p->position, .forward = {s, 0, c}, .right = {c, 0, -s}, .up = {0, 1, 0}};
 		cam.eye.y += 1.18f;
@@ -440,6 +478,8 @@ static void command(const char *line) { // sets t.step when it takes time
 	else if (sscanf(line, "fight %d", &x) == 1) { fight(x); return; }
 	else if (sscanf(line, "duel %31s %f", key, &u) == 2) { duel(key, u); return; }
 	else if (sscanf(line, "give %31s", key) == 1) { give(key); return; }
+	else if (sscanf(line, "throw %31s", key) == 1) { throw_body(key); return; }
+	else if (!strcmp(line, "corpse")) { corpse(); return; }
 	else if (sscanf(line, "range %f", &u) == 1) { range(u); return; }
 	else if (!strcmp(line, "tally")) { tell(); return; }
 	else if (sscanf(line, "exp %d", &x) == 1) {

@@ -13,6 +13,7 @@
 #include "campaign_combat.h"
 #include "comic.h"
 #include "director.h"
+#include "death_motion.h"
 #include "movie.h"
 #include "presentation.h"
 #include "particles.h"
@@ -639,6 +640,7 @@ typedef struct {
     ActorTimeline timeline;
     const char *weapon_effect[2]; // Runtime only; beyond the compatible save prefix.
     bool dodge_queued,corpse_checked;
+    uint8_t death; // The death that gait[FALL] was chosen for.
 
 } MotionStyle;
 static MotionStyle *styles;
@@ -819,6 +821,17 @@ static unsigned equipment_clip(unsigned skin,const char *weapon,unsigned index){
     char key[64];snprintf(key,sizeof key,"%s%s",action[index],weapon);
     return pose_motion_action(skin,key);
 }
+static void configure_death(MotionStyle *s,unsigned id,bool heavy){
+    static const char *const action[DEATH_KINDS]={NULL,"randomdeath1","randomdeath2","randomdeath3","randomdeath4",
+        "shotgundeath","shotgundeath2","burningdeath","burningdeath2","grenadedeath","fallingdeath"};
+    unsigned kind=director_death(director.state+id),clip=0;
+    if(kind)clip=variant(s->skin,action[kind],heavy,s->wounded);
+    if(!clip){
+        char death[24];snprintf(death,sizeof death,"randomdeath%u",1+id%4);
+        clip=variant(s->skin,death,heavy,s->wounded);
+    }
+    s->gait[FALL]=clip;s->death=kind;
+}
 static void configure_motion(MotionStyle *s,unsigned id,int gun){
     const EntityState *e=director.state+id;
     bool wounded=e->wounded || e->force_wounded;
@@ -837,8 +850,7 @@ static void configure_motion(MotionStyle *s,unsigned id,int gun){
     for(unsigned i=0;i<sizeof gait/sizeof *gait;i++)s->gait[i]=variant(s->skin,gait[i],heavy,wounded);
     s->gait[CROUCH_IDLE]=variant(s->skin,"crouch",heavy,wounded);
     s->gait[JUMP]=variant(s->skin,"jump",heavy,wounded);
-    char death[24];snprintf(death,sizeof death,"randomdeath%u",1+id%4);
-    s->gait[FALL]=variant(s->skin,death,heavy,wounded);
+    configure_death(s,id,heavy);
     s->death_action[0]=pose_motion_action(s->skin,"customdeath1");
     s->death_action[1]=pose_motion_action(s->skin,"customdeath2");
     const char *const directions[]={"forward","backward","left","right","backwardleft","backwardright","forwardleft","forwardright"};
@@ -1609,7 +1621,38 @@ static bool remote_corpse_trace(unsigned room,Point from,Point direction,float l
     if(direction.y<0)return campaign_support_trace(room,from,length,hit,&prop);
     return remote_body_trace(room,from,direction,length,hit);
 }
-static void move_corpse(unsigned id,Player *body,float dt){
+// World-space step of the body between two moments of its death clip.
+static Point death_step(unsigned clip,float yaw,float start,float end){
+    return clip?death_travel(pose_bank_name(clip),pose_bank_duration(clip),pose_stride(clip),yaw,start,end):(Point){0};
+}
+static void slide_corpse(unsigned id,Player *body,Point step,float dt){
+    // A lying body reaches well past its feet. Stop it before a wall instead
+    // of pushing the upper half through.
+    const float reach=1.2f;
+    EntityState *e=director.state+id;ActorExtra *extra=visuals+id;
+    float distance=hypotf(step.x,step.z);
+    if(distance<.00001f || dt<=0)return;
+    Point way={step.x/distance,0,step.z/distance};
+    for(unsigned i=0;i<2;i++){
+        Point from=body->position;from.y+=i?1.f:.35f;
+        Hit hit;int prop;
+        if(campaign_ray_wall(e->room,from,way,reach+distance,&hit,&prop))distance=fminf(distance,hit.distance-reach);
+        if(distance<=0)return;
+    }
+    if(e->room==campaign_room_id())scene_move_npc_grounded(body,&extra->jump,way.x*distance,way.z*distance);
+    else{
+        body->position.x+=way.x*distance;body->position.z+=way.z*distance;
+        Point from=body->position;from.y+=.3f;
+        Hit floor;
+        if(remote_corpse_trace(e->room,from,(Point){0,-1,0},.3f+SCENE_STEP_DOWN,&floor))body->position.y=floor.point.y;
+        else extra->jump=(Jump){.airborne=true};
+    }
+    if(extra->jump.airborne)extra->air_velocity=(HorizontalVelocity){way.x*distance/dt,way.z*distance/dt};
+    if(cross_actor(id,e->position,&body->position))body->yaw=e->yaw;
+    e->position=body->position;
+}
+// The clip advances from start by advance seconds during this step.
+static void move_corpse(unsigned id,Player *body,float dt,float start,float advance){
     EntityState *e=director.state+id;ActorExtra *extra=visuals+id;
     NavAgent *path=paths+id;
     body->position=e->position;body->yaw=e->yaw;
@@ -1618,6 +1661,11 @@ static void move_corpse(unsigned id,Player *body,float dt){
     // ordinary bodies once, leaving authored poses and valid supports alone.
     bool first=!styles[id].corpse_checked;
     styles[id].corpse_checked=true;
+    MotionStyle *style=styles+id;
+    if(style->ready && style->death!=director_death(e))
+        configure_death(style,id,style->gun>=0 && pose_bank_two_handed(guns[style->gun].id));
+    if(!extra->jump.airborne && !e->custom_pose && style->ready)
+        slide_corpse(id,body,death_step(style->gait[FALL],e->yaw,start,start+advance),dt);
     if(!extra->jump.airborne){
         if(path->riding)return;
         if(id && !path->released && (!first || e->custom_pose || campaign_has_ground(e->room,e->position)))return;
@@ -1641,7 +1689,7 @@ static void simulate_actors(Player *p,float dt) {
         actor->animation.scripted=0;
         ActorExtra *extra=visuals+i;
         if(st->dead){
-            move_corpse(i,&actor->body,dt);
+            move_corpse(i,&actor->body,dt,actor->animation.gait==FALL?actor->animation.gait_time:0,dt);
             if(!st->loot_collected && combat_has_weapon_drops()){
                 Point hand=gun>=0?actor_attachment(&actor->body,&actor->animation,true):st->position;
                 Point facing={sinf(st->yaw),0,cosf(st->yaw)};
@@ -2493,6 +2541,8 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             }
             if(hud_dirty || hud_loading!=(anim.action==RELOAD)) hud(anim.action==RELOAD);
             if(down&KEY_A){retry_deaths=game_run.deaths+1;director.reload=true;continue;}
+            if(!death_time && styles[0].ready)
+                configure_death(styles,0,styles[0].gun>=0 && pose_bank_two_handed(guns[styles[0].gun].id));
             float death_length=styles[0].ready && styles[0].gait[FALL]?pose_bank_duration(styles[0].gait[FALL]):actor_duration(FALL);
 
             u64 tick=svcGetSystemTick();
@@ -2512,11 +2562,11 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             for(unsigned i=1;i<director.count;i++){
                 EntityState *e=director.state+i;
                 if(!(director.def[i].flags&4) || !e->enabled)continue;
-                if(e->dead)move_corpse(i,&actors[i].body,dt);
+                if(e->dead)move_corpse(i,&actors[i].body,dt,0,0);
                 else {actors[i].body.position=e->position;actors[i].body.yaw=e->yaw;}
             }
             combat_settle_drops(dt);tick_casings(dt);
-            move_corpse(0,&p,dt);
+            move_corpse(0,&p,dt,death_time,fminf(step,fmaxf(0,death_length-death_time)));
             jump=visuals[0].jump;physics_room=player->room;
             if(player->room!=view_room)continue;
             p.pitch=-.18f;
@@ -2788,7 +2838,10 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                     jump=(Jump){.velocity=-impact_speed,.airborne=true};
                 }else{
                     bank_sound(0,"characters","land_lowheight");
-                    if(impact_speed>15)director_hit(0,.01f*maximum_health()*powf(impact_speed-10,2.1f));
+                    if(impact_speed>15){
+                        director_hit(0,.01f*maximum_health()*powf(impact_speed-10,2.1f));
+                        director_set_death(player,DEATH_FALLING);
+                    }
                 }
             }
             if(!jump.airborne){
