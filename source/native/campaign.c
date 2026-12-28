@@ -393,7 +393,10 @@ static bool read_notes(void) {
     const char *names[DIRECTOR_NOTES];
     for(unsigned i=0;i<director.note_count;i++) names[i]=director_text(director.notes[i]);
     if(C3D_FrameBegin(0)) C3D_FrameEnd(0);
+    // The world stands still behind the pages, and so do its voices.
+    bank_pause(true);
     bool ok=comic_campaign(names,director.note_count,log_file);
+    bank_pause(false);
     director.novel=false;director.note_count=0;hud_dirty=true;return ok;
 }
 static bool enter(unsigned id) {
