@@ -2768,7 +2768,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                         }
                         continue;
                     }
-                    director_event(i,item>=0 && !inventory.stock[item].owned?EV_FIRST_PICKUP:EV_PICKUP,"");e->enabled=false;
+                    director_event(i,item>=0 && !inventory.stock[item].owned?EV_FIRST_PICKUP:EV_PICKUP,"");director_take_item(e);
                 }
             }
         }

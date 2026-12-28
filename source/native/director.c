@@ -227,7 +227,8 @@ static bool arms_push_sensor(const EntityDef *d,unsigned activate){
 static uint16_t lookup(uint16_t id);
 static void survey_exits(void);
 bool director_item_preview(unsigned item){
-    if(item>=director.count || !(prog.def[item].flags&2) || director.state[item].enabled)return false;
+    if(item>=director.count || !(prog.def[item].flags&2) || director.state[item].enabled || director.state[item].loot_collected)return false;
+    if(director_item_waiting(director.state+item))return true;
     for(unsigned id=0;id<director.count;id++){
         const EntityState *st=director.state+id;
         const EntityDef *d=prog.def+id;
@@ -778,8 +779,8 @@ static void execute(const Message *m,unsigned owner) {
             }
         }
         else if(!strcmp(op,"c_causedamage")){director_hit(target,amount);if(!target)director_log_player_death(owner,op);}
-        else if(!strcmp(op,"li_activatelevelitem")) st->enabled=on;
-        else if(!strcmp(op,"li_removelevelitem")) st->enabled=false;
+        else if(!strcmp(op,"li_activatelevelitem")) director_switch_item(st,on);
+        else if(!strcmp(op,"li_removelevelitem")) director_take_item(st);
         else if(!strcmp(op,"c_teleport")) {
             unsigned dest=lookup(arg0);
             if(dest<director.count) {
