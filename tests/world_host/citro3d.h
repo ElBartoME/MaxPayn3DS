@@ -8,7 +8,7 @@
 #include <string.h>
 typedef struct {float x,y,z,w;} C3D_FVec;
 typedef struct {C3D_FVec r[4];} C3D_Mtx;
-typedef struct {unsigned width,height,fmt;void*data;} C3D_Tex;
+typedef struct {unsigned width,height,fmt;void*data;size_t size;unsigned maxLevel;} C3D_Tex;
 typedef struct {int unused;} C3D_BufInfo,C3D_AttrInfo,C3D_TexEnv,C3D_FogLut;
 typedef unsigned GPU_TESTFUNC;
 enum{GPU_ALWAYS,GPU_EQUAL,GPU_GREATER,GPU_LEQUAL,GPU_GEQUAL,GPU_CULL_NONE,GPU_CULL_FRONT_CCW,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO,GPU_STENCIL_KEEP,GPU_STENCIL_REPLACE,GPU_TRIANGLES,GPU_VERTEX_SHADER,GPU_WRITE_ALL,GPU_WRITE_COLOR,GPU_LOGICOP_COPY,GPU_SCISSOR_DISABLE,GPU_SCISSOR_NORMAL,C3D_UNSIGNED_SHORT};
@@ -33,6 +33,9 @@ static inline void Mtx_Multiply(C3D_Mtx*out,const C3D_Mtx*a,const C3D_Mtx*b){C3D
 static inline float Mtx_Inverse(C3D_Mtx*m){double a[4][8];const float*v=(float*)m;double det=1;for(unsigned i=0;i<4;i++)for(unsigned j=0;j<8;j++)a[i][j]=j<4?v[i*4+j]:j==i+4;for(unsigned c=0;c<4;c++){unsigned p=c;for(unsigned r=c+1;r<4;r++)if(fabs(a[r][c])>fabs(a[p][c]))p=r;if(fabs(a[p][c])<1e-12)return 0;if(p!=c){for(unsigned j=0;j<8;j++){double q=a[p][j];a[p][j]=a[c][j];a[c][j]=q;}det=-det;}double d=a[c][c];det*=d;for(unsigned j=0;j<8;j++)a[c][j]/=d;for(unsigned r=0;r<4;r++)if(r!=c){double f=a[r][c];for(unsigned j=0;j<8;j++)a[r][j]-=f*a[c][j];}}float*out=(float*)m;for(unsigned i=0;i<4;i++)for(unsigned j=0;j<4;j++)out[i*4+j]=a[i][j+4];return det;}
 static inline void BufInfo_Init(C3D_BufInfo*b){(void)b;}
 static inline int BufInfo_Add(C3D_BufInfo*b,const void*v,unsigned a,unsigned c,unsigned d){(void)b;(void)v;(void)a;(void)c;(void)d;return 0;}
+#define GPUCMD_AddWrite(...) ((void)0)
+#define GX_TextureCopy(...) ((void)0)
+#define C3D_TexCalcTotalSize(size,levels) ((size)+0*(levels))
 #define C3D_TexDelete(...) ((void)0)
 #define C3D_TexSetLodBias(...) ((void)0)
 #define C3D_SetBufInfo(...) ((void)0)

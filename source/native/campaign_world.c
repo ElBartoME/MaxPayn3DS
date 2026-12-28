@@ -31,6 +31,7 @@ typedef struct {Point lo,hi;} RayBounds;
 typedef struct {
     Batch *batches;
     RayBounds *bounds;
+    float *area; // Per batch, in square metres.
     Vertex *vertices;
     unsigned *starts;  // Per batch: its first vertex, or its first index with INDEXED set.
     uint16_t *indices; // Behind the vertices, in the same allocation.
@@ -125,7 +126,7 @@ static bool seek_to(unsigned index) {return fseek(world.file,world.offset[index]
 static bool in_vram(const void *p){return (uintptr_t)p-0x1f000000u<0x600000u;}
 static void free_mesh(Mesh *mesh) {
     if(mesh->vertices){if(in_vram(mesh->vertices))vramFree(mesh->vertices);else linearFree(mesh->vertices);}
-    free(mesh->batches);free(mesh->bounds);free(mesh->starts);*mesh=(Mesh){0};
+    free(mesh->batches);free(mesh->bounds);free(mesh->area);free(mesh->starts);*mesh=(Mesh){0};
 }
 static void clear_room(void) {
     scene_close();
@@ -134,8 +135,84 @@ static void clear_room(void) {
     world.guest_count=0;world.joined_room=0;
     memset(&world.info,0,sizeof world.info);
 }
+// The GPU reads textures from main memory slower than it fills pixels. Copies of
+// those that cover most of a room go to the video memory that is still free.
+// The originals stay, so a copy can be dropped at any time.
+static struct {
+    struct {unsigned id;void *slow;} copy[32];
+    unsigned count,room,waiting,steady; // Rooms plus one; 0 is none.
+} fast;
+static void fast_drop(unsigned i){
+    C3D_Tex *tex=world.textures+fast.copy[i].id;
+    vramFree(tex->data);tex->data=fast.copy[i].slow;fast.copy[i]=fast.copy[--fast.count];
+}
+// Once the view has stayed in another room for a moment. Running through a
+// door and back must not copy a megabyte each time.
+bool campaign_textures_due(void){
+    if(!world.file || !world.enhanced)return false;
+    unsigned room=world.views[0].room+1;
+    if(room!=fast.waiting){fast.waiting=room;fast.steady=0;}
+    return fast.steady<20?(fast.steady++,false):fast.room!=room;
+}
+static bool set_contains(const PropSet *set,unsigned id);
+static void fast_score(float *score,const StageRoom *r,const PropSet *only,float weight){
+    for(unsigned i=0;r->geometry.area && i<r->geometry.count;i++){
+        const Batch *b=r->geometry.batches+i;
+        if((b->prop>=0 && campaign_props[b->prop].hidden) || (only && (b->prop<0 || !set_contains(only,b->prop))))continue;
+        score[b->base&TEXTURE_INDEX]+=weight*r->geometry.area[i];
+    }
+}
+// Citro3D queues only 32 GPU commands per frame.
+// Only with the GPU idle and no recorded frame waiting: those hold addresses.
+void campaign_place_textures(size_t keep){
+    fast.room=world.views[0].room+1;
+    float *score=calloc(world.h.textures,sizeof *score);if(!score)return;
+    const StageRoom *r=world.rooms+world.views[0].room;
+    fast_score(score,r,NULL,1);
+    // A train that stands here can belong to another room.
+    for(const GuestMesh *g=r->guests;g;g=g->next)if(g->inside.count)fast_score(score,world.rooms+g->owner,&g->inside,1);
+    for(unsigned i=0;i<r->info.exits;i++)fast_score(score,world.rooms+r->openings[i].exit.room,NULL,.2f);
+    unsigned pick[32],picks=0;size_t room=vramSpaceFree();
+    for(unsigned i=0;i<fast.count;i++)room+=C3D_TexCalcTotalSize(world.textures[fast.copy[i].id].size,world.textures[fast.copy[i].id].maxLevel);
+    while(picks<32){
+        // The most area for each byte first, as far as they fit.
+        unsigned best=0;float gain=0;
+        for(unsigned id=2;id<world.h.textures;id++){
+            const C3D_Tex *t=world.textures+id;
+            if(score[id]<=0 || !world.loaded[id])continue;
+            bool copied=false;
+            for(unsigned i=0;i<fast.count;i++)copied|=fast.copy[i].id==id;
+            size_t bytes=C3D_TexCalcTotalSize(t->size,t->maxLevel);
+            if((in_vram(t->data) && !copied) || bytes+keep>room){score[id]=0;continue;}
+            if(score[id]/bytes>gain){gain=score[id]/bytes;best=id;}
+        }
+        if(!best)break;
+        room-=C3D_TexCalcTotalSize(world.textures[best].size,world.textures[best].maxLevel);score[best]=0;pick[picks++]=best;
+    }
+    free(score);
+    for(unsigned i=fast.count;i--;){
+        bool stays=false;
+        for(unsigned j=0;j<picks;j++)stays|=pick[j]==fast.copy[i].id;
+        if(!stays)fast_drop(i);
+    }
+    unsigned copies=0;
+    for(unsigned j=0;j<picks;j++){
+        bool there=false;
+        for(unsigned i=0;i<fast.count;i++)there|=fast.copy[i].id==pick[j];
+        C3D_Tex *tex=world.textures+pick[j];size_t bytes=C3D_TexCalcTotalSize(tex->size,tex->maxLevel);
+        if(!there && copies==20){fast.room=0;break;} // The rest follows in the next frame.
+        void *to=there?NULL:vramAlloc(bytes);if(!to)continue;
+        if(vramSpaceFree()<keep){vramFree(to);continue;}
+        // The first one also splits the frame. Within it, copies only join the queue.
+        if(copies++)GX_TextureCopy(tex->data,0,to,0,bytes,8);
+        else C3D_SyncTextureCopy(tex->data,0,to,0,bytes,8);
+        fast.copy[fast.count].id=pick[j];fast.copy[fast.count++].slow=tex->data;tex->data=to;
+    }
+}
 void campaign_close(void) {
     if (!world.file) return;
+    while(fast.count)fast_drop(0);
+    memset(&fast,0,sizeof fast);
     clear_room();campaign_bounds_close();
     free_mesh(&world.sky);alpha_close();
     if(world.rooms)for(unsigned i=0;i<world.h.rooms;i++){
@@ -405,7 +482,8 @@ static bool read_mesh(Mesh *m,unsigned count,unsigned expected) {
     if(expected==UINT32_MAX)return index_mesh(m);
     split_mesh(m);count=m->count;
     m->bounds=malloc(count*sizeof(*m->bounds));
-    if(!m->bounds)return false;
+    m->area=calloc(count,sizeof *m->area);
+    if(!m->bounds || !m->area)return false;
     unsigned first=0;
     for(unsigned i=0;i<count;i++){
         Batch *batch=m->batches+i;
@@ -424,6 +502,11 @@ static bool read_mesh(Mesh *m,unsigned count,unsigned expected) {
             if(p.x>box.hi.x)box.hi.x=p.x;
             if(p.y>box.hi.y)box.hi.y=p.y;
             if(p.z>box.hi.z)box.hi.z=p.z;
+        }
+        for(unsigned j=first;j+2<end;j+=3){
+            Point a=m->vertices[j].pos,b=m->vertices[j+1].pos,c=m->vertices[j+2].pos;
+            C3D_FVec n=FVec3_Cross(FVec3_New(b.x-a.x,b.y-a.y,b.z-a.z),FVec3_New(c.x-a.x,c.y-a.y,c.z-a.z));
+            m->area[i]+=.5f*FVec3_Magnitude(n);
         }
         m->bounds[i]=box;first=end;
     }
@@ -1492,7 +1575,10 @@ const C3D_Mtx *campaign_visible_transform(unsigned view){
     const PortalView *v=world.views+view;
     return eye_views[v->tag]?&v->inverse:NULL;
 }
-static const ScreenRect full_view={-1,1,-1,1};
+// The black bars of a cutscene cover a quarter of the picture. Draw nothing there.
+static ScreenRect open_view={-1,1,-1,1};
+static float target_width=240;
+void campaign_set_bars(float part,unsigned width){open_view.l=part*2-1;open_view.r=1-part*2;target_width=width;} // The target lies on its side.
 
 static float decal_bias(float depth,float slope){
     const float rounding=fmaxf(8.f/16777215.f,depth*(4.f/65536.f));
@@ -1543,9 +1629,10 @@ bool campaign_box_visible(unsigned view,const C3D_Mtx *clip,Point low,Point high
 }
 // In 3D the GPU can lose the pixels of a small batch while they still wait in
 // its framebuffer cache: a door was gone in one eye and the sky showed instead.
-// Citro3D sends the target again once its address was asked for, which writes
-// that cache back. About 0.3 ms per frame for all batches of a room.
-static void keep_pixels(void){(void)C3D_GetFrameBuf();}
+// Write that cache back before each batch. Only write it back: Citro3D also
+// discards it when it sends the target again, as after C3D_GetFrameBuf, and
+// that took a strip of road out of single frames.
+static void keep_pixels(void){GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_FLUSH,1);}
 static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mode,const ScreenRect *rect,const PropSet *visitors) {
     if(!(mesh->modes&(1u<<mode)))return;
     C3D_FVec planes[4],moved_planes[4];
@@ -1725,14 +1812,17 @@ static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3
 // The stencil rejects a pixel only after its textures were read. Cut to the
 // rectangle around the opening first, which costs nothing.
 static void scissor_to(const ScreenRect *r){
-    const C3D_FrameBuf *fb=C3D_GetFrameBuf();
-    float w=fb->width*.5f,h=fb->height*.5f;
+    const float width=target_width,height=400,w=width*.5f,h=height*.5f;
     float left=floorf((r->l+1)*w)-1,right=ceilf((r->r+1)*w)+1,low=floorf((r->b+1)*h)-1,high=ceilf((r->t+1)*h)+1;
-    left=fminf(fmaxf(left,0),fb->width-1);right=fmaxf(fminf(right,fb->width),left+1);
-    low=fminf(fmaxf(low,0),fb->height-1);high=fmaxf(fminf(high,fb->height),low+1);
+    left=fminf(fmaxf(left,0),width-1);right=fmaxf(fminf(right,width),left+1);
+    low=fminf(fmaxf(low,0),height-1);high=fmaxf(fminf(high,height),low+1);
     C3D_SetScissor(GPU_SCISSOR_NORMAL,(u32)left,(u32)low,(u32)right,(u32)high);
 }
+static void scissor_open(void){
+    if(open_view.l>-1)scissor_to(&open_view);else C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
+}
 void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *enabled) {
+    scissor_open();
     C3D_StencilTest(false,GPU_ALWAYS,0,255,0);
     C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_KEEP);
     C3D_DepthMap(true,-1,0);
@@ -1740,22 +1830,22 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
     if(world.sky.count){
         // KF2 orders the opaque sky before its skyline silhouettes. Preserve their filtered edges.
         C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
-        draw_layer(&world.sky,loc,sky,0,&full_view,NULL);
+        draw_layer(&world.sky,loc,sky,0,&open_view,NULL);
         C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
     }
     // The worldsphere retains its original projection, fog and draw order.
     if(world_depth.linear_fog)C3D_FogLutBind(world_depth.linear_fog);
     world_map(0);
-    memset(eye_views,0,sizeof eye_views);eye_views[0]=true;eye_rects[0]=full_view;
+    memset(eye_views,0,sizeof eye_views);eye_views[0]=true;eye_rects[0]=open_view;
     StageRoom *current=world.rooms+world.views[0].room;
     C3D_Mtx root;Mtx_Multiply(&root,view,&world.views[0].inverse);view=&root;
     C3D_Mtx inverse=root;Mtx_Inverse(&inverse);
     C3D_FVec origin=Mtx_MultiplyFVec4(&inverse,FVec4_New(0,0,1,0));
     Point eye={origin.x/origin.w,origin.y/origin.w,origin.z/origin.w};
-    C3D_DepthTest(true,world_compare(),GPU_WRITE_ALL);draw_room(current,loc,view,0,&full_view);
+    C3D_DepthTest(true,world_compare(),GPU_WRITE_ALL);draw_room(current,loc,view,0,&open_view);
     for(unsigned i=0;i<current->info.exits;i++){
         const Aperture *a=current->openings+i;unsigned tag=i+1;ScreenRect first;
-        if((enabled && !enabled[a->exit.id]) || !portal_mask(current,a,loc,view,eye,tag,0,&full_view,&first))continue;
+        if((enabled && !enabled[a->exit.id]) || !portal_mask(current,a,loc,view,eye,tag,0,&open_view,&first))continue;
         eye_views[tag]=true;eye_rects[tag]=first;
         C3D_Mtx parent;Mtx_Multiply(&parent,view,&a->inverse);
         Point next_eye=apply(a->exit.transform,eye);
@@ -1772,7 +1862,7 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
             draw_room(world.rooms+b->exit.room,loc,&child,0,&second);
             scissor_to(&first);
         }
-        C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
+        scissor_open();
     }
     keep_pixels();C3D_StencilTest(false,GPU_ALWAYS,0,0xff,0xff);
 }

@@ -9,6 +9,7 @@
 - One `maxpayne.3dsx` for both versions of the game. The data moves to `/3ds/maxpayne/pc/` and `/3ds/maxpayne/xbox/`. With both on the SD card, the game asks at the start which one to play; with one, it starts that one. Each version has its own saves, and existing saves are copied to the version they belong to.
 - Fit the 3D depth of cutscenes to each shot, so close-ups no longer strain the eyes. A face to look at stays close to the screen.
 - Fix objects vanishing in one eye from some angles in 3D, such as the entrance door at the start of the prologue.
+- Run the opening cutscene of Part I, Chapter 1 in 3D at close to 60 fps instead of 34. Cutscenes no longer draw what the black bars cover, and the textures a room uses most go to video memory.
 
 ## 0.4.7 — 2026-12-28
 

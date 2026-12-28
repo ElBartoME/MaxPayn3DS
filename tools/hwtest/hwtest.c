@@ -248,7 +248,14 @@ static void drawn_add(const void *indices, int first, int count);
 static int resend_from, resend_to;
 // "eyes <frames>": compare the finished pictures of both eyes, every frame, and log what only one of them shows.
 // The two worst pictures of a run go to eyes<n>-<side>.raw in the test folder (240 by 400, RGBA8, in tiles).
-static struct { C3D_RenderTarget *side[2]; unsigned seen; int left; unsigned worst, dumps, frame, odd; } eyes;
+static struct { C3D_RenderTarget *side[2]; unsigned seen; int left; unsigned worst, dumps, frame, odd; bool flash; unsigned flashes; } eyes;
+static void eyes_dump(void) {
+	for (int s = 0; s < 2; s++) { char f[96]; snprintf(f, sizeof f, TEST_DIR "/eyes%u-%d.raw", eyes.dumps, s); FILE *o = __real_fopen(f, "wb");
+		void *m = malloc(240 * 400 * 4); // the file service cannot read video memory
+		if (o && m) { memcpy(m, eyes.side[s]->frameBuf.colorBuf, 240 * 400 * 4); fwrite(m, 4, 240 * 400, o); }
+		free(m); if (o) fclose(o); }
+	eyes.dumps++;
+}
 static void eyes_check(void) { // the GPU is idle
 	enum { W = 30, H = 50 };
 	static short mean[2][H][W][3]; static bool close[2][H + 2][W + 2]; // close: within a metre, where the eyes may well differ
@@ -266,6 +273,21 @@ static void eyes_check(void) { // the GPU is idle
 			for (int i = 0; i < 64; i += 4) { const u32 v = px[(y * W + x) * 64 + i]; c[0] += v >> 24; c[1] += v >> 16 & 255; c[2] += v >> 8 & 255; }
 			for (int i = 0; i < 3; i++) mean[s][y][x][i] = (short)(c[i] / 16);
 		}
+	}
+	if (eyes.flash) { // "flash <frames>": parts that were lit in the last frame and are black now
+		static short last[2][H][W];
+		for (int s = 0; s < 2; s++) {
+			unsigned black = 0, bright = 0; int fx0 = 99, fx1 = -1, fy0 = 99, fy1 = -1;
+			for (int y = 0; y < H; y++) for (int x = 4; x < W - 4; x++) {
+				const int v = mean[s][y][x][0] + mean[s][y][x][1] + mean[s][y][x][2];
+				if (eyes.frame > 1 && v < 9 && last[s][y][x] > 36) { black++; if (x < fx0) fx0 = x; if (x > fx1) fx1 = x; if (y < fy0) fy0 = y; if (y > fy1) fy1 = y; }
+				if (eyes.frame > 1 && v > 36 && last[s][y][x] < 9) bright++;
+				last[s][y][x] = (short)v;
+			}
+			if (black >= 4) { eyes.flashes++; if (eyes.flashes < 40) say("FLASH frame=%u eye=%d black=%u back=%u column %d-%d row %d-%d room=%d", eyes.frame, s, black, bright, fy0, fy1, 29 - fx1, 29 - fx0, (int)campaign_room_id()); if (eyes.dumps < 8) eyes_dump(); }
+		}
+		if (!eyes.left) say("FLASH done %u in %u frames", eyes.flashes, eyes.frame);
+		return;
 	}
 	unsigned odd = 0; int x0 = 99, x1 = -1, y0 = 99, y1 = -1;
 	for (int y = 1; y < H - 1; y++) for (int x = 0; x < W; x++) {
@@ -338,7 +360,8 @@ static void command(const char *line) { // sets t.step when it takes time
 	}
 	else if (!strcmp(line, "depth")) { depth(); return; }
 	else if (sscanf(line, "resend %d %d", &x, &y) == 2) { resend_from = x; resend_to = y; return; }
-	else if (sscanf(line, "eyes %d", &x) == 1) { eyes.odd = 0; eyes.left = x; eyes.worst = 0; eyes.frame = 0; return; }
+	else if (sscanf(line, "flash %d", &x) == 1) { eyes.flash = true; eyes.flashes = 0; eyes.left = x; eyes.frame = 0; eyes.dumps = 0; return; }
+	else if (sscanf(line, "eyes %d", &x) == 1) { eyes.flash = false; eyes.odd = 0; eyes.left = x; eyes.worst = 0; eyes.frame = 0; return; }
 	else if (sscanf(line, "look %63s", a) == 1) { look(a); return; }
 	else if (!strcmp(line, "audio")) { audio(); return; }
 	else if (sscanf(line, "goto %63s", a) == 1) { go_to(a); return; }
@@ -442,7 +465,13 @@ static const void *drawn_on; static int resend_from = 1, resend_to; // "resend <
 void __real_C3D_SetFrameBuf(C3D_FrameBuf *fb);
 void __wrap_C3D_SetFrameBuf(C3D_FrameBuf *fb) { drawn_on = fb->colorBuf; __real_C3D_SetFrameBuf(fb); }
 void __real_C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void *indices);
-void __wrap_C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void *indices) { drawn_add(indices, 0, count); __real_C3D_DrawElements(primitive, count, type, indices); }
+void __wrap_C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void *indices) {
+	drawn_add(indices, 0, count);
+	if (experiment & 2048 && count > 3) count = 3;
+	if (!(experiment & 128)) __real_C3D_DrawElements(primitive, count, type, indices);
+}
+void __real_C3D_SetViewport(u32 x, u32 y, u32 w, u32 h);
+void __wrap_C3D_SetViewport(u32 x, u32 y, u32 w, u32 h) { if (experiment & 1024) w = h = 8; __real_C3D_SetViewport(x, y, w, h); }
 // Which eye: the render target now bound. The first draw of an eye is the clearing triangle.
 static void drawn_add(const void *indices, int first, int count) {
 	static int side;
