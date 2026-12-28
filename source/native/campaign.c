@@ -355,7 +355,7 @@ static void action(unsigned id,const char *op,const char *const *args,unsigned c
             bool floating=!strcmp(op,"a_playfloating3dsound");
             Point pos=director.state[id].position;
             if(floating && !(director.def[id].flags&4))director_pose(id,&pos,NULL,NULL);
-            bank_attached_sound(id,args[0],args[1],pos,!floating,explicit_3d,count>2?args[2]:"");
+            bank_script_sound(id,args[0],args[1],pos,!floating,explicit_3d,count>2?args[2]:"");
         }else bank_sound(id,args[0],args[1]);
     }
     if(log_file && (!strcmp(op,"gm_init") || !strcmp(op,"mpgnm_pickupnote") || !strcmp(op,"gm_setplayercontrols") ||
