@@ -717,7 +717,9 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     unsigned visible=0;
     unsigned instances=1+count;
     u64 now=svcGetSystemTick();
-    for (unsigned i=0;i<instances;i++) {
+    // The player last: the others can be skinned on the second core meanwhile.
+    for (unsigned n=1;n<=instances;n++) {
+        unsigned i=n%instances;
         const Player *body=i?&cast[i-1].body:p;
         Point pos=body->position;
         float depth=(pos.x-camera->eye.x)*camera->forward.x+(pos.y+1-camera->eye.y)*camera->forward.y+
@@ -738,6 +740,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
         actor_prepare(i?&cast[i-1].animation:anim,body->pitch,i,mission && (i?!cast[i-1].unarmed:!unarmed),now);
         visible|=1u<<i;
     }
+    actor_finish();
     draw_timing.skin=svcGetSystemTick()-section;section=svcGetSystemTick();
     async_log_watch("effects");
     if(!mission){prepare_shadows(visible,camera);glow_prepare(camera);campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
