@@ -552,7 +552,7 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
                 if(!i && (!campaign_view_enabled(portal,director.exits) || !campaign_placement(director.state[0].room,portal,&placed))){
                     portal=campaign_next_view(portal);continue;
                 }
-                body_view=campaign_body_view(portal,campaign_actor_feet(i),body->crouched);
+                body_view=campaign_actor_view(i,portal,body->crouched);
                 if(!campaign_visible_transform(body_view)){portal=i?255:campaign_next_view(portal);continue;}
                 if(shadows.vertices && i<SHADOW_ACTORS && shadows.count[i] && portal==body_view){
                     C3D_Mtx floor_view;

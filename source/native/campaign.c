@@ -639,6 +639,7 @@ typedef struct {
     bool dodge_queued,corpse_checked;
     uint8_t death; // The death that gait[FALL] was chosen for.
     CorpseTilt tilt;Player tilted;bool tilt_done;
+    bool lies;Point lying[2]; // feet and neck of a dead or posed body, from its origin
 
 } MotionStyle;
 static MotionStyle *styles;
@@ -1407,8 +1408,16 @@ static bool lying_ground(unsigned room,const Player *body,Point at,float *height
     }
     *height=ground-body->position.y;return true;
 }
+static void find_lying(unsigned id,const Animation *a){
+    const EntityState *e=director.state+id;MotionStyle *s=styles+id;
+    const Player origin={0};Point other,axes[3];
+    s->lies=(e->dead || e->custom_pose) && actor_projectile_frame(&origin,a,"foot-l",s->lying,axes) &&
+        actor_projectile_frame(&origin,a,"foot-r",&other,axes) && actor_projectile_frame(&origin,a,"neck",s->lying+1,axes);
+    if(s->lies)s->lying[0]=(Point){(s->lying[0].x+other.x)*.5f,(s->lying[0].y+other.y)*.5f,(s->lying[0].z+other.z)*.5f};
+}
 static void tilt_corpse(unsigned id,const Player *body,const Animation *a){
     const EntityState *e=director.state+id;MotionStyle *s=styles+id;
+    find_lying(id,a);
     if(!e->dead || e->custom_pose || !s->ready || a->gait!=FALL || visuals[id].jump.airborne){s->tilt=(CorpseTilt){0};s->tilt_done=false;return;}
     if(s->tilt_done && !memcmp(&s->tilted.position,&body->position,sizeof(Point)) && s->tilted.yaw==body->yaw)return;
     const Player origin={0};Point neck,left,right,axes[3];
@@ -1435,6 +1444,21 @@ void campaign_lay_down(unsigned slot,C3D_Mtx *model){
     C3D_Mtx turn;Mtx_Identity(&turn);
     for(unsigned i=0;i<3;i++)turn.r[i]=FVec4_New(m[i][0],m[i][1],m[i][2],m[i][3]);
     Mtx_Multiply(model,model,&turn);
+}
+// The opening whose outline limits a character.
+unsigned campaign_actor_view(unsigned slot,unsigned view,bool crouched){
+    unsigned id=slot?actor_ids[slot-1]:0;
+    const MotionStyle *s=styles+id;const Player *body=&actors[id].body;
+    unsigned found=campaign_body_view(view,campaign_actor_feet(slot),crouched);
+    if(found!=view || !view || !slot || !s->lies)return found;
+    float c=cosf(body->yaw),n=sinf(body->yaw),m[3][4]={{1},{0,1},{0,0,1}};Point at[2];
+    if(s->tilt.on)corpse_tilt_rows(&s->tilt,m);
+    for(unsigned i=0;i<2;i++){
+        Point p=s->lying[i],q={m[0][0]*p.x+m[0][1]*p.y+m[0][2]*p.z+m[0][3],m[1][0]*p.x+m[1][1]*p.y+m[1][2]*p.z+m[1][3],
+                              m[2][0]*p.x+m[2][1]*p.y+m[2][2]*p.z+m[2][3]};
+        at[i]=(Point){body->position.x+c*q.x+n*q.z,body->position.y+q.y,body->position.z-n*q.x+c*q.z};
+    }
+    return campaign_lying_view(view,at[0],at[1]);
 }
 Point campaign_actor_feet(unsigned slot){return director.state[slot?actor_ids[slot-1]:0].position;}
 bool campaign_actor_grounded_room(unsigned slot){
