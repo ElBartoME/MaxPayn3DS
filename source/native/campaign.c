@@ -2223,6 +2223,8 @@ static bool restore_state(const SaveHeader *h,const Checkpoint *c,Player *p,Jump
 static void restart_frame_clock(APT_HookType event,void *context){
     if(event==APTHOOK_ONRESTORE || event==APTHOOK_ONWAKEUP)*(bool*)context=true;
 }
+// The last map of the Xbox campaign and of the Windows campaign.
+static bool final_level(const char *stage){return !strcmp(stage,"p3_l7-3") || !strcmp(stage,"part3_level7");}
 static bool run_map(const char *stage,UiChoice *next,char following[64],const SaveHeader *header,const Checkpoint *saved) {
     memset(flashes,0,sizeof flashes);
     u64 load_begin=svcGetSystemTick();
@@ -2370,15 +2372,15 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             if(director.next_level) snprintf(following,64,"%s",director_text(director.next_level));
             if(director.finished) {
                 following[0]=0;
-                if(!strcmp(stage,"p3_l7-3") && game_run.mode==DEAD_ON_ARRIVAL && !save_completion())ui_notice(MP_TEXT("Не удалось записать прохождение на SD","Could not save progress to SD"));
+                if(final_level(stage) && game_run.mode==DEAD_ON_ARRIVAL && !save_completion())ui_notice(MP_TEXT("Не удалось записать прохождение на SD","Could not save progress to SD"));
                 if(C3D_FrameBegin(0)) C3D_FrameEnd(0);
                 bank_clear();movie_play("credits.mpv");
-                if(!strcmp(stage,"p3_l7-3") && game_run.mode==NEW_YORK_MINUTE){
+                if(final_level(stage) && game_run.mode==NEW_YORK_MINUTE){
                     unsigned best,seconds=(unsigned)ceilf(game_run.elapsed);
                     if(!save_race_time(seconds,&best))ui_notice(MP_TEXT("Не удалось записать рекорд","Could not save the record"));
                     ui_race_finish(seconds,best);
                 }
-                if(!strcmp(stage,"p3_l7-3") && game_run.mode==DEAD_ON_ARRIVAL)snprintf(following,64,"end_combat");
+                if(final_level(stage) && game_run.mode==DEAD_ON_ARRIVAL)snprintf(following,64,"end_combat");
             }
             break;
         }
