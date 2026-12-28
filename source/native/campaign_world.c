@@ -120,8 +120,9 @@ static bool read_data(void *out,size_t size,size_t count) {
     return !count || fread(out,size,count,world.file)==count;
 }
 static bool seek_to(unsigned index) {return fseek(world.file,world.offset[index],SEEK_SET)==0;}
+static bool in_vram(const void *p){return (uintptr_t)p-0x1f000000u<0x600000u;}
 static void free_mesh(Mesh *mesh) {
-    if(mesh->vertices) linearFree(mesh->vertices);
+    if(mesh->vertices){if(in_vram(mesh->vertices))vramFree(mesh->vertices);else linearFree(mesh->vertices);}
     free(mesh->batches);free(mesh->bounds);free(mesh->starts);*mesh=(Mesh){0};
 }
 static void clear_room(void) {
@@ -264,7 +265,7 @@ const CampaignExit *campaign_room_exit(unsigned room,unsigned slot){
 const CampaignExit *campaign_exit(unsigned slot) {return slot<world.info.exits?&world.openings[slot].exit:NULL;}
 
 static bool bind_mesh(Mesh *m) {
-    GSPGPU_FlushDataCache(m->vertices,m->total*sizeof(Vertex));
+    if(!in_vram(m->vertices))GSPGPU_FlushDataCache(m->vertices,m->total*sizeof(Vertex));
     BufInfo_Init(&m->binding);
     return BufInfo_Add(&m->binding,m->vertices,sizeof(Vertex),3,0x210)>=0;
 }
@@ -311,6 +312,19 @@ enum { INDEXED=0x80000000u };
 // and transforms each of them once, and the room takes about 40 % less memory.
 // Blended surfaces keep plain vertices: their depth offset reads them, and the
 // blend queue draws them as they are.
+// The GPU reads video memory without competing with the CPU for main memory.
+static void move_to_vram(Mesh *m,size_t bytes){
+    // Kept for the render targets, which come later: one of twice the width, one for the second eye.
+    const size_t targets=2560u<<10;
+    bytes=(bytes+15)&~15u;
+    Vertex *fast=vramAlloc(bytes);if(!fast)return;
+    // libctru knows the free space only once something was allocated.
+    if(vramSpaceFree()<targets){vramFree(fast);return;}
+    GSPGPU_FlushDataCache(m->vertices,bytes);
+    C3D_SyncTextureCopy((u32*)m->vertices,0,(u32*)fast,0,bytes,8);
+    m->indices=(uint16_t*)((uint8_t*)fast+((uint8_t*)m->indices-(uint8_t*)m->vertices));
+    linearFree(m->vertices);m->vertices=fast;
+}
 static bool index_mesh(Mesh *m){
     unsigned largest=0,indexed=0;
     for(unsigned i=0;i<m->count;i++){
@@ -343,7 +357,7 @@ static bool index_mesh(Mesh *m){
         }
     }
     free(table);
-    Vertex *fitted=native_asset_alloc(used*sizeof(Vertex)+listed*sizeof *list);
+    Vertex *fitted=native_asset_alloc(used*sizeof(Vertex)+listed*sizeof *list+15);
     bool ok=fitted!=NULL;
     if(ok){
         memcpy(fitted,m->vertices,used*sizeof(Vertex));
@@ -352,6 +366,7 @@ static bool index_mesh(Mesh *m){
         GSPGPU_FlushDataCache(m->indices,listed*sizeof *list);
     }
     free(list);
+    if(ok)move_to_vram(m,used*sizeof(Vertex)+listed*sizeof *list);
     return ok && bind_mesh(m);
 }
 static void draw_mesh_batch(const Mesh *m,unsigned batch,unsigned at){
