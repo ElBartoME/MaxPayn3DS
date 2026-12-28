@@ -1,14 +1,29 @@
 # MaxPayn3DS
 
-**MaxPayn3DS** is a fan-made native Max Payne port for **Old 3DS and New 3DS**, playable from the HOME Menu or the Homebrew Launcher. You need your own copy of the Windows or Xbox version.
+**MaxPayn3DS** is a fan-made native Max Payne port for **Old 3DS and New 3DS**, playable from the HOME Menu or the Homebrew Launcher. You need your own copy of the game.
+
+**This fork converts the Windows version of Max Payne.** All levels, graphics, sounds and graphic novels come from your installed Windows game; nothing from the Xbox version is mixed in. It needs a **New 3DS**. The original project, made for the Xbox version, is [regularfoot/MaxPayn3DS](https://github.com/regularfoot/MaxPayn3DS).
 
 **0.4.6** fixes a progression blocker in the Ragna Rock boss fight and adds local lighting from gunfire, fire and explosions on New 3DS. [Full changelog](CHANGELOG.md) · [Graphics roadmap](docs/graphics-roadmap.md)
 
-[Download 0.4.6](https://github.com/regularfoot/MaxPayn3DS/archive/refs/tags/v0.4.6.zip) · [Build on Windows or macOS](#easy-build--windows-and-macos)
+[Build on Windows or macOS](#easy-build--windows-and-macos) · [What this fork changes](#what-this-fork-changes) · [Original 0.4.6 for the Xbox version](https://github.com/regularfoot/MaxPayn3DS/archive/refs/tags/v0.4.6.zip)
 
 ![MaxPayn3DS — a comic portrait of Max beside subway and shoot-dodge gameplay screenshots](docs/maxpayn3ds-poster.png)
 
 This project is intended for personal use with data from your own copy of Max Payne for Windows or Xbox. Build locally from your installed Windows game folder or your original Xbox disc image. Keep the resulting game data and 3DSX for your own use.
+
+## What this fork changes
+
+- **Windows version as the source.** The 28 maps of the Windows campaign replace the 69 smaller Xbox maps. Saves made with an Xbox build cannot be loaded and answer "Could not load level". Start a new game.
+- **Game data beside the program.** `maxpayne.3dsx` is about 42 MB and the levels are in the `campaign` folder next to it.
+- **Frame rate.** Skinning, floor shadows and the lower screen use the second application core of the New 3DS, and rooms are drawn from index lists in video memory. With the 3D slider up, the starting points of all 28 maps measured 58.4 to 59.8 frames per second on a New 3DS. Busy places later in a map can be slower.
+- **Graphic novels** play their music, turn their pages and end by themselves.
+- **The pause menu** plays the main menu music. The level's music then goes on from where it stopped.
+- **Cutscenes in 3D** fit their depth to each shot, so close-ups stay easy to look at. The 3D of normal play is unchanged.
+- **Scripted sounds** from rooms further away can be heard, such as the scream on the stairs in the prologue.
+- **Settings** are kept after a restart. Before, only the first change was stored.
+
+See [Testing status](#testing-status) for what has and has not been tried on a console.
 
 ## How it plays
 
@@ -74,19 +89,27 @@ Panels fade in with the narration using the timing from your copy of the game, o
 
 The click-to-build scripts are in the **current repository ZIP**. They prepare a
 private Python environment and conversion tools automatically, then build the
-game for your SD card. From an Xbox image this is the same **complete,
-self-contained 3DSX** as in previous releases. The Windows version becomes a
-small `maxpayne.3dsx` and a `campaign` folder beside it, so that most updates
-replace only the small file. The two belong together: always keep both.
+game for your SD card: a small `maxpayne.3dsx` and a `campaign` folder beside it,
+so that most updates replace only the small file. The two belong together: always
+keep both.
 
-1. [Download the current project ZIP](https://github.com/regularfoot/MaxPayn3DS/archive/refs/heads/main.zip) and **extract the entire folder**.
-2. **Windows version:** put your installed `Max Payne` folder (with `maxpayne.exe` and the `x_*.ras` files) beside the launchers. It is only read, never changed. Copies whose `maxpayne.exe` is encrypted by a store cannot be read. The larger Windows maps currently need the extra memory of a **New 3DS**; an Old 3DS needs the Xbox version.
-   **Xbox version:** put one uncompressed original Xbox image (**.iso**, **.xiso** or **.mdf**) beside the launchers. Any filename works. If several images are present, name just one `max_payne.iso`, `max_payne.xiso` or `max_payne.mdf` to select it. PlayStation images are not supported.
-3. Double-click **`Install-Windows.bat`** on 64-bit Windows, or **`Install-macOS.command`** on macOS (Intel or Apple Silicon).
-4. Wait for **Ready!** First launch downloads tools; disc conversion can take a while. It needs an internet connection and at least 12 GiB free space. If interrupted, rerun the same launcher to resume completed conversion steps.
+1. On this page, choose **Code → Download ZIP** and **extract the entire folder**.
+2. Put your installed `Max Payne` folder (with `maxpayne.exe` and the `x_*.ras` files) beside the launchers. It is only read, never changed. Copies whose `maxpayne.exe` is encrypted by a store cannot be read. Only an English copy has been tried. The larger maps need the extra memory of a **New 3DS**.
+3. Double-click **`Install-Windows.bat`** on 64-bit Windows, or **`Install-macOS.command`** on macOS (Intel or Apple Silicon). Converting the Windows version has only been tried on Windows.
+4. Wait for **Ready!** First launch downloads tools; the conversion can take a while. It needs an internet connection and at least 12 GiB free space. If interrupted, rerun the same launcher to resume completed conversion steps.
 5. Copy the **`3ds` folder inside `installed`** to the **root of your SD card**. Keep your saves and settings. Launch through HBL or follow the HOME Menu instructions below.
 
-The installer puts `maxpayne.3dsx`, `maxpayne.smdh`, the matching `MaxPayn3DS-Mini.cia` and, for the Windows version, the `campaign` folder in `3ds/maxpayne/`. HBL players can skip the CIA.
+The installer puts `maxpayne.3dsx`, `maxpayne.smdh`, the matching `MaxPayn3DS-Mini.cia` and the `campaign` folder in `3ds/maxpayne/`. HBL players can skip the CIA.
+
+### Xbox version
+
+The installer still accepts an Xbox image and then builds one large 3DSX without a
+`campaign` folder, as the original project does. Such a build is the one to use on
+an **Old 3DS**. In this fork it is only checked with automated tests on a computer.
+Put one uncompressed original Xbox image (**.iso**, **.xiso** or **.mdf**) beside the
+launchers instead of the Windows folder; if both are there, the folder is used. Any
+filename works. If several images are present, name just one `max_payne.iso`,
+`max_payne.xiso` or `max_payne.mdf` to select it. PlayStation images are not supported.
 
 The two [verified disc revisions](#build-and-install) keep their original defaults
 (Russian for the tested PAL copy and English for NTSC-U). The installer also
@@ -98,24 +121,28 @@ The image must contain an XDVDFS game partition with 2048-byte sectors.
 If a revision is rejected, please report the exact error and the `default.xbe`
 SHA-256 if shown. Keep the image and game files private.
 
+### Tools
+
 The scripts keep tools and work files in `.installer/` beside the project. They
 do not require administrator privileges or change system Python. Neither a
 compiler nor the 3DS SDK needs to be installed by the player: audited precompiled
-port code is included as a build input, without any Xbox resources.
+port code is included as a build input, without any game resources.
 
 ### HOME Menu
 
-1. Keep the **full game** at `/3ds/maxpayne/maxpayne.3dsx` on your SD card, with its `campaign` folder if there is one. Mini reads its resources directly from there.
+1. Keep the **full game** at `/3ds/maxpayne/maxpayne.3dsx` on your SD card, with its `campaign` folder. Mini reads its resources directly from there.
 2. On a 3DS with custom firmware, open **FBI → SD → 3ds → maxpayne** and install **MaxPayn3DS-Mini.cia**.
 3. Return to the HOME Menu and launch MaxPayn3DS. Both launch methods share your saves and settings.
 
-**Have a full 0.4.3–0.4.5 3DSX?** Keep it at the path above for a quick HOME Menu update. This gets you the boss fight fix. Rebuild the 3DSX for the stained glass and neon fixes or to update HBL. Download [Mini EN](https://github.com/regularfoot/MaxPayn3DS/releases/download/v0.4.6/MaxPayn3DS-Mini-EN.cia) or [Mini RU](https://github.com/regularfoot/MaxPayn3DS/releases/download/v0.4.6/MaxPayn3DS-Mini-RU.cia) to your SD card and install it with FBI. Choose the **interface language** of your build, regardless of the selected voice track. Both use the same title ID, so install only one. Mini contains the engine and HOME Menu assets. It cannot run by itself. Launch from HOME Menu to use the updated engine. HBL uses the version in the 3DSX.
+Use the Mini that belongs to this fork, not the one from the original project's releases: only this one asks for the memory of the larger maps and for the second core. It replaces an installed original Mini, since both have the same title ID. The ready-made files are [Mini EN](installer/code/en/MaxPayn3DS-Mini-EN.cia) and [Mini RU](installer/code/ru/MaxPayn3DS-Mini-RU.cia). Choose the **interface language** of your build, regardless of the selected voice track, and install only one. This Mini has not been run on a console yet. Mini contains the engine and HOME Menu assets. It cannot run by itself. Launch from HOME Menu to use the updated engine. HBL uses the version in the 3DSX.
 
-**Updating both launch methods** — Extract the latest release into a fresh folder and run the installer with your Xbox image. Copy the three generated files over the old ones, then reinstall Mini with FBI to update its engine. Keep your saves and settings in `3ds/maxpayne/`.
+**Updating both launch methods** — Extract the current ZIP into a fresh folder and run the installer with your game again. Copy the generated `3ds` folder over the old one, then reinstall Mini with FBI to update its engine. Keep your saves and settings in `3ds/maxpayne/`.
 
 <a id="build-and-install"></a>
 
 ## Build and install from source
+
+These steps are for the Xbox version. For the Windows version, use the installer above: it converts the game with the included precompiled code, and `make installer-code` rebuilds that code after changes ([details](installer/README.md)).
 
 Install devkitARM, libctru, Citro3D, FFmpeg, liblz4, and Python 3.11 or newer with Pillow, NumPy, and Unicorn. Add the source directories of [dade](https://github.com/Tatsh/dade/tree/8fcd00aa194cfdbc1cee27fdf94c29502b012290) and [max_payne_sdk](https://github.com/m0nstr0/max_payne_ldb_importer/tree/708a64a3ff81c7ed645549ffcf3f451b91c5ba3d) to `PYTHONPATH`. Set `DEVKITPRO` to your SDK directory. On systems without a supported system font, set `MP_UI_FONT` to a TrueType font with Latin and Cyrillic glyphs.
 
@@ -158,6 +185,23 @@ If your disc has English objective strings but you use a Russian interface, an o
 The second source must also be your own extracted Xbox copy. The voice packer converts its sound definitions and comic narration locally, adds language-marked audio variants, and deduplicates identical PCM data. No voice recordings, game tables, comics, or converted game data are supplied by this repository. For an English base with optional Russian speech, use `MP_LANG=en` and `VOICE_LANGUAGE=ru` with your Russian disc as `VOICE_DISC`. Re-run asset preparation when adding or changing a second voice source.
 
 ## Testing status
+
+### This fork, with the Windows version
+
+On a physical New 3DS, started through the Homebrew Launcher:
+
+- All 28 maps load and look right at their starting points, with the frame rates given above.
+- The prologue was tried further: graphic novels, pause music, the scream on the stairs, settings after a restart, and the 3D depth of five cutscene shots.
+
+On a computer:
+
+- An automated run passes all 26 level changes of the Windows campaign, and all 67 of an Xbox copy. It simulates game input and skips videos and graphic novels.
+- The 3D depth of 256 cutscene shots was calculated from their starting cameras, without characters.
+- The installer converted an English Windows copy completely on 64-bit Windows. Its last step, which now puts the levels into the `campaign` folder, was run separately.
+
+Not tried yet: a full playthrough on a console, the HOME Menu version (Mini CIA), an Old 3DS, macOS, and Windows copies in other languages. Some sounds started by scripts far away from Max may still be missing.
+
+### The original project
 
 For 0.4.0, automated playthroughs on a computer reached the credits through all 67 campaign maps. These runs simulate game input and skip video and graphic novel playback. Separate checks cover map openings, save loading, movement, projectile physics and NPC escorts. Azahar runs cover Old and New 3DS rendering, stereo and the moving crane. Both nightmare sequences were checked in Azahar on Old 3DS and in stereo on New 3DS. A full playthrough of 0.4.0 on a physical console is still pending.
 

@@ -5,8 +5,10 @@ Double-click `Install-Windows.bat` (64-bit Windows) or `Install-macOS.command`
 installed Max Payne folder (Windows version) or one original Xbox image (.iso, .xiso
 or .mdf) beside the launchers. The name can vary. If both are there, the folder is used.
 
-The result is the usual complete `installed/3ds/maxpayne/maxpayne.3dsx`, with
-all game resources embedded, plus `maxpayne.smdh` and `MaxPayn3DS-Mini.cia`. Copy the `3ds` folder inside
+The result is in `installed/3ds/maxpayne/`: `maxpayne.3dsx`, `maxpayne.smdh` and
+`MaxPayn3DS-Mini.cia`. From the Windows version, the 3DSX holds only menus and basic
+graphics and the levels are in a `campaign` folder beside it; always keep both. From
+an Xbox image, the 3DSX holds everything. Copy the `3ds` folder inside
 `installed` to the SD root. Keep saves and settings. For [HOME Menu](../README.md#home-menu),
 install the included Mini CIA via FBI. Keep the 3DSX at the path above on the SD
 card. Mini reads its data and checks the interface language at startup. HBL
