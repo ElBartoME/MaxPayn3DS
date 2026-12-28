@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.7 — 2026-12-28
+
+- Fix a progression blocker in the decontamination chamber in Part III, Chapter 3. Shooting a mine through the window now triggers the chain reaction that blows the door open.
+- Blast checks now allow a wall-mounted object to take damage when the ray ends exactly on its mounting surface. Intervening walls and door panels still block the blast.
+- If the door is already stuck, reload a save from before the shot after updating.
+
 ## 0.4.6 — 2026-12-25
 
 - Fix a Ragna Rock fight where an enemy stranded on the upper level could keep Jack Lupino from appearing. Pursuing enemies can now drop to a lower route after checking that they can land safely.
