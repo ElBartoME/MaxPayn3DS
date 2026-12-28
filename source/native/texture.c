@@ -96,6 +96,17 @@ bool native_texture_read_limit(FILE *file,C3D_Tex *tex,unsigned limit,bool relig
     return read_texture(file,tex,limit,false,false,0,relight);
 }
 
+bool native_texture_to_vram(C3D_Tex *tex,size_t reserve){
+    if((uintptr_t)tex->data-detail.base<detail.size)return false;
+    size_t bytes=C3D_TexCalcTotalSize(tex->size,tex->maxLevel);
+    void *fast=vramAlloc(bytes);if(!fast)return false;
+    // libctru knows the free space only once something was allocated.
+    if(vramSpaceFree()<reserve){vramFree(fast);return false;}
+    C3D_SyncTextureCopy(tex->data,0,fast,0,bytes,8);
+    linearFree(tex->data);tex->data=fast;
+    return true;
+}
+
 // One optional, page-aligned linear mapping per enhanced stage. It never
 // changes libctru's startup heap (shared with Old 3DS). A constrained HBL
 // process may decline the mapping, in which case use the bounded fallback.
