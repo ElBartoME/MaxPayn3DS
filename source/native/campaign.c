@@ -643,6 +643,7 @@ typedef struct {
     ActorTimeline timeline;
     const char *weapon_effect[2]; // Runtime only; beyond the compatible save prefix.
     bool dodge_queued,corpse_checked;
+    bool turning;float arrival_yaw; // Where a waypoint faces: whoever is sent there turns that way.
     uint8_t death; // The death that gait[FALL] was chosen for.
     CorpseTilt tilt;Player tilted;bool tilt_done;
     bool lies;Point lying[2]; // feet and neck of a dead or posed body, from its origin
@@ -1860,8 +1861,14 @@ static void simulate_actors(Player *p,float dt) {
             Point target;director_pose(destination,&target,NULL,NULL);
             float dx=target.x-st->position.x,dz=target.z-st->position.z,dy=target.y-st->position.y;
             float distance=hypotf(dx,dz),pace=dt*st->pace;
-            if(destination && !extra->patrol_count && to->room==st->room && distance<=.20f && fabsf(dy)<1.5f)
+            if(destination && !extra->patrol_count && to->room==st->room && distance<=.20f && fabsf(dy)<1.5f){
                 st->target=DIRECTOR_NONE;
+                if(!(director.def[destination].flags&4)){
+                    Point facing;director_pose(destination,&target,&facing,NULL);
+                    styles[i].turning=hypotf(facing.x,facing.z)>.01f;
+                    styles[i].arrival_yaw=atan2f(facing.x,facing.z);
+                }
+            }
             bool mob=!strcmp(ai,"mobstercombat"),merc=!strcmp(ai,"merccombat"),merc_def=!strcmp(ai,"merccombatdefensive");
             float close_range=mob?4.f:merc?6.4f:merc_def?8.f:!strcmp(ai,"mobstercombatdefensive")?7.2f:6.f;
             float stop=destination==victim && st->hostile?(melee?1.1f:close_range):.18f;
@@ -1908,6 +1915,14 @@ static void simulate_actors(Player *p,float dt) {
             }
         }
         if(moving)actor->body.crouched=false;
+        if(styles[i].turning){
+            float left=remainderf(styles[i].arrival_yaw-st->yaw,6.2831853f),turn=6.f*dt;
+            if(moving || dodging || flying || st->hostile || st->target<director.count)styles[i].turning=false;
+            else{
+                st->yaw=remainderf(st->yaw+fmaxf(-turn,fminf(turn,left)),6.2831853f);
+                styles[i].turning=fabsf(left)>turn;
+            }
+        }
         actor->body.position=st->position;actor->body.yaw=st->yaw;
         EntityState *target=director.state+victim;
         // A script can stage an encounter entirely behind a closed door.

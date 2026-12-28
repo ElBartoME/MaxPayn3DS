@@ -23,6 +23,7 @@
 - Pause the voices of a level while a graphic novel is open.
 - Play voices and explosions to the end. Rats, footsteps and falling debris pushed them out, such as the distant bomb and Max's line after it in Part I, Chapter 2.
 - Let a character who executes another in a scene hit with the first round. In Part I, Chapter 2 the first shot went past the victim, who died five seconds later.
+- Turn a character who has been sent somewhere to the direction that place faces, as the original does. The man with the shotgun below the old stairs in Part I, Chapter 2 stood with his back to them and noticed Max only from two metres away.
 
 ## 0.4.7 — 2026-12-28
 
