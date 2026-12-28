@@ -136,20 +136,24 @@ static void find_shadows(void){
                 {.5f+.5f*(x-along*d.x),.5f+.5f*(z-along*d.z)},{0,0,0,alpha}};
         }
     }
+}
+static void find_lights(void){
+    if(shadows.vertices)find_shadows();
+    find_glow(shadows.camera);
     LightEvent_Signal(&shadows.ready);
 }
 static void start_shadows(unsigned visible,const Camera *camera){
-    if(!shadows.vertices)return;
-    shadows.used=0;shadows.vertices=vertex_pages_flip(&shadows.pages,&shadows.binding);
-    memset(shadows.count,0,sizeof shadows.count);
+    shadows.used=0;memset(shadows.count,0,sizeof shadows.count);
+    if(shadows.vertices)shadows.vertices=vertex_pages_flip(&shadows.pages,&shadows.binding);
+    glow_begin(camera);
     shadows.visible=visible;shadows.camera=camera;
     LightEvent_Init(&shadows.ready,RESET_STICKY);
-    if(!actor_queue(find_shadows))find_shadows();
+    if(!actor_queue(find_lights))find_lights();
 }
-// The draw commands need to know how many vertices each shadow has.
+// The draw commands need to know how many vertices each shadow and light has.
 static void finish_shadows(void){
-    if(!shadows.vertices)return;
     LightEvent_Wait(&shadows.ready);
+    if(glow.count)GSPGPU_FlushDataCache(glow.vertices,glow.count*sizeof(ShadowVertex));
     if(shadows.used)GSPGPU_FlushDataCache(shadows.vertices,shadows.used*sizeof(ShadowVertex));
 }
 
@@ -762,7 +766,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     if(meanwhile && actor_queue(meanwhile))meanwhile=NULL;
     draw_timing.skin=svcGetSystemTick()-section;section=svcGetSystemTick();
     async_log_watch("effects");
-    if(!mission){glow_prepare(camera);campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
+    if(!mission){campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
     effects_prepare(fx,camera,zoom,!mission && director.controls && director.can_use);
     draw_timing.effects=svcGetSystemTick()-section;
     float slider=osGet3DSliderState();
