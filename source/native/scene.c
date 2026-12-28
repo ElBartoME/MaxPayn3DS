@@ -122,6 +122,7 @@ bool scene_open_bounds(const Triangle *faces,unsigned count,const uint8_t *mask,
     else scene_refit(0,count);
     return true;
 }
+void scene_moved(void){forget_local_blocks();}
 void scene_refit(unsigned first_face,unsigned count) {
     if(!count || first_face>=triangle_count || count>triangle_count-first_face)return;
     // A refit can bring a moving surface into a formerly empty cached region.
@@ -319,6 +320,9 @@ bool scene_shadow_trace(Point from,float length,Hit *hit){
     return trace_with(&shadow_sets,from,(Point){0,-1,0},length,SCENE_BODY,hit,walkable_face,NULL);
 }
 unsigned scene_shadow_patch(const Hit *floor,float radius,Point *vertices,unsigned capacity){return surface_patch(&shadow_sets,floor,radius,vertices,capacity,false);}
+
+bool scene_glow_trace(Point from,Point dir,float length,Hit *hit){return trace_with(&shadow_sets,from,dir,length,SCENE_BODY,hit,NULL,NULL);}
+unsigned scene_glow_patch(const Hit *hit,float radius,Point *vertices,unsigned capacity,bool wall){return surface_patch(&shadow_sets,hit,radius,vertices,capacity,wall);}
 
 /* Sweep the center and corners of the near plane along the camera arm. */
 static Point sweep(Point pivot,Point boom,Point right,Point up,CameraTrace camera_trace) {
