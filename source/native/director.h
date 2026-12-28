@@ -25,6 +25,17 @@ static inline void director_set_death(EntityState *e,unsigned kind){
     // A script can have posed the body already.
     if(e->dead && !e->custom_pose)e->pose_seconds=kind;
 }
+/* A pickup the script has not switched on yet is in plain sight, for example
+   behind the glass of a closed cabinet. It only cannot be taken. Once taken or
+   removed it is gone for good. Both facts live in fields only characters use, so
+   the save format stays. Older saves have neither set and go on as before. */
+static inline bool director_item_waiting(const EntityState *e){return !e->enabled && e->force_wounded && !e->loot_collected;}
+static inline void director_switch_item(EntityState *e,bool on){
+    if(e->loot_collected)return;
+    if(on || e->enabled)e->force_wounded=!on;
+    e->enabled=on;
+}
+static inline void director_take_item(EntityState *e){e->enabled=e->force_wounded=false;e->loot_collected=true;}
 typedef struct {uint16_t path,key,owner;bool parented;float time;} CameraPath;
 typedef struct {char skin[64];float top,bottom,radius,health,slow;uint8_t autoaim,timed,reserved[2];} Combatant;
 _Static_assert(sizeof(Combatant)==88,"combatant bank layout");

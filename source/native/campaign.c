@@ -1626,28 +1626,11 @@ static Point death_step(unsigned clip,float yaw,float start,float end){
     return clip?death_travel(pose_bank_name(clip),pose_bank_duration(clip),pose_stride(clip),yaw,start,end):(Point){0};
 }
 static void slide_corpse(unsigned id,Player *body,Point step,float dt){
-    // A lying body reaches well past its feet. Stop it before a wall instead
-    // of pushing the upper half through.
-    const float reach=1.2f;
     EntityState *e=director.state+id;ActorExtra *extra=visuals+id;
-    float distance=hypotf(step.x,step.z);
-    if(distance<.00001f || dt<=0)return;
-    Point way={step.x/distance,0,step.z/distance};
-    for(unsigned i=0;i<2;i++){
-        Point from=body->position;from.y+=i?1.f:.35f;
-        Hit hit;int prop;
-        if(campaign_ray_wall(e->room,from,way,reach+distance,&hit,&prop))distance=fminf(distance,hit.distance-reach);
-        if(distance<=0)return;
-    }
-    if(e->room==campaign_room_id())scene_move_npc_grounded(body,&extra->jump,way.x*distance,way.z*distance);
-    else{
-        body->position.x+=way.x*distance;body->position.z+=way.z*distance;
-        Point from=body->position;from.y+=.3f;
-        Hit floor;
-        if(remote_corpse_trace(e->room,from,(Point){0,-1,0},.3f+SCENE_STEP_DOWN,&floor))body->position.y=floor.point.y;
-        else extra->jump=(Jump){.airborne=true};
-    }
-    if(extra->jump.airborne)extra->air_velocity=(HorizontalVelocity){way.x*distance/dt,way.z*distance/dt};
+    if(dt<=0)return;
+    float distance=campaign_slide_body(e->room,body,&extra->jump,&step);
+    if(distance<=0)return;
+    if(extra->jump.airborne)extra->air_velocity=(HorizontalVelocity){step.x/dt,step.z/dt};
     if(cross_actor(id,e->position,&body->position))body->yaw=e->yaw;
     e->position=body->position;
 }
@@ -2880,7 +2863,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                         }
                         continue;
                     }
-                    director_event(i,item>=0 && !inventory.stock[item].owned?EV_FIRST_PICKUP:EV_PICKUP,"");e->enabled=false;
+                    director_event(i,item>=0 && !inventory.stock[item].owned?EV_FIRST_PICKUP:EV_PICKUP,"");director_take_item(e);
                 }
             }
         }

@@ -1,6 +1,7 @@
 #include "campaign_file.h"
 #include "comic.h"
 #include "comic_panels.h"
+#include "comic_cues.h"
 #include "ui.h"
 #include "audio_bank.h"
 #include <3ds.h>
@@ -13,15 +14,21 @@ typedef struct {
     int16_t *pcm;
     ndspWaveBuf wave[BUFFERS];
     unsigned next,queued,start[BUFFERS];
+    unsigned limit; // samples to play, 0 for the whole recording
 } Narration;
 
+static bool all_queued(const Narration *voice) {
+    return feof(voice->file) || (voice->limit && voice->queued>=voice->limit);
+}
 static void fill_audio(Narration *voice) {
-    while (voice->file && !feof(voice->file) && !ferror(voice->file)) {
+    while (voice->file && !all_queued(voice) && !ferror(voice->file)) {
         unsigned i=voice->next;
         ndspWaveBuf *wave=&voice->wave[i];
         if (wave->status==NDSP_WBUF_QUEUED || wave->status==NDSP_WBUF_PLAYING) break;
         int16_t *samples=voice->pcm+i*SAMPLES;
-        size_t count=fread(samples,sizeof(*samples),SAMPLES,voice->file);
+        size_t count=SAMPLES;
+        if (voice->limit && voice->limit-voice->queued<count) count=voice->limit-voice->queued;
+        count=fread(samples,sizeof(*samples),count,voice->file);
         if (!count) break;
         DSP_FlushDataCache(samples,count*sizeof(*samples));
         *wave=(ndspWaveBuf){.data_pcm16=samples,.nsamples=count};
@@ -49,7 +56,7 @@ static unsigned page_time(const Narration *voice,u64 begin,unsigned previous){
         }
         // A refill can briefly leave only queued buffers. Do not jump ahead
         // of the dialogue on slow SD reads or immediately after a zoom.
-        if(played<voice->queued || (!feof(voice->file) && !ferror(voice->file))){
+        if(played<voice->queued || (!all_queued(voice) && !ferror(voice->file))){
             unsigned ms=(u64)played*1000/RATE;
             return ms>previous?ms:previous;
         }
@@ -61,7 +68,7 @@ static unsigned page_time(const Narration *voice,u64 begin,unsigned previous){
 
 // The last sample has been heard. A failed read never counts as the end.
 static bool narration_over(const Narration *voice){
-    if(!voice->file || !voice->queued || !feof(voice->file) || ferror(voice->file))return false;
+    if(!voice->file || !voice->queued || !all_queued(voice) || ferror(voice->file))return false;
     for(unsigned i=0;i<BUFFERS;i++){
         unsigned status=voice->wave[i].status;
         if(status==NDSP_WBUF_QUEUED || status==NDSP_WBUF_PLAYING)return false;
@@ -97,7 +104,8 @@ static FILE *page_asset(const char *folder,const char *name) {
 // a thread fetches each page while the one before it is still being read.
 typedef struct {
     const char *const *names;
-    unsigned page,ms;
+    unsigned page,ms,cue;
+    char shown[64]; // its picture, without the caption a cutscene speaks
     bool voiced,ok;
     uint16_t *image;
     ComicPage panels;
@@ -108,17 +116,25 @@ typedef struct {
 static unsigned elapsed(u64 since){return (unsigned)((svcGetSystemTick()-since)*1000/SYSCLOCK_ARM11);}
 static void load_page(void *arg){
     Loader *l=arg;u64 begin=svcGetSystemTick();
-    char path[144],layout[96];
+    char path[144],layout[96],*shown=l->shown;
     if(l->names){
         const char *name=l->names[l->page];
         if(strlen(name)>50 || strspn(name,"abcdefghijklmnopqrstuvwxyz0123456789_-")!=strlen(name))goto done;
         snprintf(path,sizeof path,"pages/%s.565",name);
-        snprintf(layout,sizeof layout,"pages/%s.pan",name);
+        snprintf(shown,sizeof l->shown,"%s",name);
     }else{
         snprintf(path,sizeof path,"romfs:/page%u.565",l->page);
-        snprintf(layout,sizeof layout,"pages/p1l0a_%03u.pan",l->page);
+        snprintf(shown,sizeof l->shown,"p1l0a_%03u",l->page);
     }
-    l->file=l->names?campaign_file(path):fopen(path,"rb");
+    l->cue=comic_cue_ms(shown);
+    if(l->cue){
+        size_t end=strlen(shown);
+        strcpy(shown+end,"cine");
+        l->file=page_asset("pages",shown);
+        if(!l->file){l->cue=0;shown[end]=0;}
+    }
+    snprintf(layout,sizeof layout,"pages/%s.pan",shown);
+    if(!l->file)l->file=l->names?campaign_file(path):fopen(path,"rb");
     l->ok=l->file!=NULL;
     if(!l->ok)goto done;
     // With no memory for a copy the page is read straight to the screen later.
@@ -133,7 +149,7 @@ static void load_page(void *arg){
         if(!comic_read_panels(timeline,&l->panels))l->panels.count=0;
         fclose(timeline);
     }
-    if(l->names)l->zoom=page_asset("pages-zoom",l->names[l->page]);
+    if(l->names)l->zoom=page_asset("pages-zoom",shown);
     if(l->voiced){
         strcpy(strrchr(path,'.'),".pcm");
         l->voice=l->names?bank_voice_file(path):fopen(path,"rb");
@@ -196,6 +212,7 @@ static bool read_pages(unsigned first,unsigned last,const char *const *names,FIL
         if (voice.pcm) {
             voice.file=now.voice;
             voice.next=voice.queued=0;
+            voice.limit=(u64)now.cue*RATE/1000;
             for (unsigned i=0;i<BUFFERS;i++) voice.wave[i]=(ndspWaveBuf){0};
             fill_audio(&voice);
         }
@@ -216,7 +233,7 @@ static bool read_pages(unsigned first,unsigned last,const char *const *names,FIL
                 if(enlarged)show_zoom(pixels,x,y);
                 else if(base)memcpy(screen,base,PAGE_BYTES);
                 else if(!opening){
-                    FILE *original=page_asset("pages",names[page]);
+                    FILE *original=page_asset("pages",now.shown);
                     ok=original && show_page(original);
                     if(original)fclose(original);
                     if(!ok)break;

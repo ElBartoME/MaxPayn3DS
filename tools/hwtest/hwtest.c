@@ -220,6 +220,8 @@ static float open_way(const EntityState *p, float *yaw) {
 		const Point from = {p->position.x, p->position.y + 1.18f, p->position.z}, to = {sinf(k * .19635f), 0, cosf(k * .19635f)};
 		Hit wall; int prop; float free = 60;
 		if (campaign_ray_projectile(p->room, from, to, 60, false, &wall, &prop)) free = hypotf(wall.point.x - from.x, wall.point.z - from.z);
+		const Point low = {from.x, p->position.y + .35f, from.z}; // and past the furniture
+		if (campaign_ray_wall(p->room, low, to, 60, &wall, &prop)) free = fminf(free, wall.distance);
 		if (free > open) { open = free; *yaw = k * .19635f; }
 	}
 	return open;
