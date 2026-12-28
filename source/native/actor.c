@@ -15,6 +15,7 @@
 
 enum { MAX_BONES=40, MAX_MATERIALS=12 };
 typedef struct { Point rest; uint8_t joint[3], count; float weight[3]; } SkinPoint;
+#include "mesh_order.h"
 typedef struct { uint32_t point; float u,v; } Corner;
 static float bone_pivot[MAX_BONES][3];
 static unsigned gun_bone;
@@ -262,6 +263,8 @@ static bool read_actor(FILE *f,Rig *r,bool enemy) {
     for (unsigned i=0;i<r->texture_count;i++) {
         if (fread(&r->counts[i],4,1,f)!=1 || r->counts[i]%3 || r->counts[i]>r->mesh.indices-offset ||
             fread(r->indices+offset,2,r->counts[i],f)!=r->counts[i]) return false;
+        // Hair and other soft edges are blended in their authored order.
+        if(r->textures[i].fmt!=GPU_RGBA4 && r->textures[i].fmt!=GPU_RGBA8)mesh_order(r->indices+offset,r->counts[i]);
         offset+=r->counts[i];
     }
     if (offset!=r->mesh.indices) return false;
