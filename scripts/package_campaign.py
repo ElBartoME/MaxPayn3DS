@@ -39,7 +39,7 @@ def package(assets,campaign,elf,smdh,output,tool):
     for pattern,expected in [('cast/*.actor',47),('cases/*.mesh',5),('pages/*.565',211),('pages/*.pan',210),
                              ('weapons/*.mesh',13),('weapons/*.motion',13),('weapons/*.fx',13),('loading/*.565',len(maps))]:
         if len(list(campaign.glob(pattern)))!=expected:raise ValueError('Incomplete '+pattern)
-    if not (assets/"weapons.ui").is_file():raise ValueError("Missing Xbox weapon icon atlas")
+    if not (assets/"weapons.ui").is_file():raise ValueError("Missing weapon icon atlas")
     for name in ('menu.ui','pause.tex'):
         if not (assets/name).is_file():raise ValueError('Missing '+name)
     verify_animations(disc,campaign)
