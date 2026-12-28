@@ -8,6 +8,7 @@
 - Keep changed settings after a restart. Only the first change was ever stored.
 - One `maxpayne.3dsx` for both versions of the game. The data moves to `/3ds/maxpayne/pc/` and `/3ds/maxpayne/xbox/`. With both on the SD card, the game asks at the start which one to play; with one, it starts that one. Each version has its own saves, and existing saves are copied to the version they belong to.
 - Fit the 3D depth of cutscenes to each shot, so close-ups no longer strain the eyes. A face to look at stays close to the screen.
+- Fix objects vanishing in one eye from some angles in 3D, such as the entrance door at the start of the prologue.
 
 ## 0.4.7 — 2026-12-28
 
