@@ -1206,7 +1206,8 @@ static void retail_motion(unsigned slot,unsigned id,const Animation *a,const Pla
 }
 static const char *world_item(unsigned id,const char **category) {
     const EntityDef *def=director.def+id;const EntityState *actor=director.state+id;
-    if((!actor->enabled && !director_item_preview(id)) || campaign_first_view(actor->room)==255) return NULL;
+    // Rooms out of view first: the preview searches the whole map's scripts.
+    if(!(def->flags&6) || campaign_first_view(actor->room)==255 || (!actor->enabled && !director_item_preview(id))) return NULL;
     const char *name=director_text(def->model);
     if(def->flags&2) {*category="items";return name;}
     if((def->flags&4) && !strcmp(name,"rat")) {*category="cast";return name;}

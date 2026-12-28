@@ -62,7 +62,8 @@ typedef struct GuestMesh {
     PropSet props;
     struct GuestMesh *next;
 } GuestMesh;
-typedef struct {const Solid *solid;unsigned owner,first;float placement[12];} GuestSolid;
+// "matrix" and "mask" are those the joined faces were last built with.
+typedef struct {const Solid *solid;unsigned owner,first;float placement[12],matrix[12];uint16_t mask;bool built;} GuestSolid;
 typedef struct {Point position;float radius;Point rgb;} MapLight;
 typedef struct {unsigned room;Point position,axis,rgb;float radius,inner_cos,outer_cos;} ConeLight;
 typedef struct {
@@ -102,6 +103,7 @@ static struct {
     uint8_t *collision_masks;
     Triangle *joined;uint8_t *joined_masks;SceneBounds *joined_blocks;
     unsigned joined_capacity,guest_count;
+    unsigned joined_room; // current room plus one while the joined buffers start with its faces
     GuestSolid guest_solids[CAMPAIGN_PROPS];
     Aperture *openings;
     unsigned current,camera_path[2],surface_mask,draw_modes;
@@ -122,7 +124,7 @@ static void clear_room(void) {
     scene_close();
     world.solids=NULL;world.collision=NULL;world.collision_masks=NULL;
     world.collision_ready=false;
-    world.guest_count=0;
+    world.guest_count=0;world.joined_room=0;
     memset(&world.info,0,sizeof world.info);
 }
 void campaign_close(void) {
@@ -402,8 +404,10 @@ static void update_face_masks(StageRoom *room,const Solid *solid){
     for(unsigned j=solid->first;j<solid->first+solid->count;j++)
         room->masks_live[j]=((room->materials[j]>>4)&solid->mask) | flags;
 }
-static bool join_guest_collision(void);
+typedef struct {unsigned first,end;bool masks;} FaceChange;
+static bool join_guest_collision(FaceChange own);
 bool campaign_collision(void) {
+    FaceChange own={UINT32_MAX,0,false};
     StageRoom *room=world.rooms+world.current;
     // Refit the authored room cache first. Rendering visitors and collision
     // visitors must then use the same portal placement and current DO matrix.
@@ -416,7 +420,7 @@ bool campaign_collision(void) {
         bool moved=p && p->moved,changed=s->moved!=moved;
         if(s->mask!=mask || changed){
             s->moved=moved;
-            s->mask=mask;update_face_masks(room,s);
+            s->mask=mask;update_face_masks(room,s);own.masks=true;
         }
         if(!changed && (!moved || !memcmp(s->matrix,p->matrix,sizeof s->matrix)))continue;
         if(!p->moved) memcpy(world.collision+s->first,s->original,s->count*sizeof(Triangle));
@@ -440,9 +444,11 @@ bool campaign_collision(void) {
         s->displaced=true;world.rooms[world.current].check_player=true;
         if(s->moved)memcpy(s->matrix,p->matrix,sizeof s->matrix);
         scene_refit(s->first,s->count);
+        if(s->first<own.first)own.first=s->first;
+        if(s->first+s->count>own.end)own.end=s->first+s->count;
     }
     campaign_update_moving_rooms();
-    return world.collision_ready && join_guest_collision();
+    return world.collision_ready && join_guest_collision(own);
 }
 // Measure the clearance to actual panel faces in both poses. A panel which
 // is already touching the capsule may still move away from it.
@@ -674,6 +680,28 @@ static PlatformContact standing_on(Point feet,float reach) {
     return campaign_platform_contact(prop,feet);
 }
 PlatformContact campaign_standing_on(Point feet){return standing_on(feet,.12f);}
+static void affine(float out[12],const C3D_Mtx *m);
+static bool set_contains(const PropSet *set,unsigned id);
+static bool solid_overlaps(const Solid *s,Point lower,Point upper);
+static void map_ray(const C3D_Mtx *matrix,Point *start,Point *dir);
+// Whether a visitor of another room can be on a segment at all, by the same
+// boxes as the full trace. Most characters stand nowhere near a passing train.
+static bool guest_near(const StageRoom *r,Point start,Point dir,float length){
+    for(const GuestMesh *g=r->guests;g;g=g->next){
+        if(!g->props.count)continue;
+        C3D_Mtx inverse=g->placement;Mtx_Inverse(&inverse);
+        Point a=start,d=dir;map_ray(&inverse,&a,&d);
+        Point b={a.x+length*d.x,a.y+length*d.y,a.z+length*d.z};
+        Point lo={fminf(a.x,b.x),fminf(a.y,b.y),fminf(a.z,b.z)},hi={fmaxf(a.x,b.x),fmaxf(a.y,b.y),fmaxf(a.z,b.z)};
+        const StageRoom *home=world.rooms+g->owner;
+        for(unsigned i=0;i<home->info.solids;i++){
+            const Solid *s=home->solids+i;
+            if(s->prop>=0 && set_contains(&g->props,s->prop) && (prop_channels(campaign_props+s->prop)&SCENE_BODY) &&
+               solid_overlaps(s,lo,hi))return true;
+        }
+    }
+    return false;
+}
 PlatformContact campaign_actor_support(unsigned room,Point feet){
     // Authored actors can start 12.5 cm above a deck. Match the remote-room
     // contact tolerance; their death animation does not run locomotion's snap.
@@ -682,6 +710,7 @@ PlatformContact campaign_actor_support(unsigned room,Point feet){
     if(death_volume(contact.prop))contact.prop=-1;
     if(room>=world.h.rooms || !world.rooms[room].guests || contact.prop>=0)return contact;
     Hit hit;int prop;Point from=feet;from.y+=.15f;
+    if(!guest_near(world.rooms+room,from,(Point){0,-1,0},.30f))return contact;
     if(!campaign_support_trace(room,from,.30f,&hit,&prop) ||
        prop<0 || hit.normal.y<=.62f || !remote_guest_face(hit.face))return contact;
     for(const GuestMesh *g=world.rooms[room].guests;g;g=g->next){
@@ -964,7 +993,7 @@ static void build_views(const unsigned path[2]){
 static bool upper_landing_wall(const Player *body,Point target,bool airborne);
 bool campaign_enter(unsigned room) {
     if(!world.prepared || room>=world.h.rooms)return false;
-    world.collision_ready=false;world.guest_count=0;world.current=room;StageRoom *r=world.rooms+room;
+    world.collision_ready=false;world.guest_count=0;world.joined_room=0;world.current=room;StageRoom *r=world.rooms+room;
     world.info=r->info;world.openings=r->openings;
     world.solids=r->solids;world.collision=(Triangle*)r->solid_data;world.collision_masks=r->masks_live;
     scene_bind(world.collision,r->faces,r->masks_live,r->live_blocks);
@@ -1200,9 +1229,11 @@ static void affine(float out[12],const C3D_Mtx *m){
         out[i]=m->r[i].x;out[3+i]=m->r[i].y;out[6+i]=m->r[i].z;out[9+i]=m->r[i].w;
     }
 }
-static bool join_guest_collision(void){
+// A train can pass for minutes. Copy and place again only what has changed since
+// the last call: the room's own faces rarely do, and waiting carriages don't.
+static bool join_guest_collision(FaceChange own){
     StageRoom *r=world.rooms+world.current;
-    unsigned total=r->faces;world.guest_count=0;
+    unsigned total=r->faces,before=world.guest_count;world.guest_count=0;
     for(const GuestMesh *g=r->guests;g;g=g->next){
         const StageRoom *home=world.rooms+g->owner;
         for(unsigned i=0;i<home->info.solids;i++){
@@ -1210,11 +1241,14 @@ static bool join_guest_collision(void){
             if(s->prop<0 || !set_contains(&g->props,s->prop) || !prop_channels(campaign_props+s->prop))continue;
             if(world.guest_count>=CAMPAIGN_PROPS)return false;
             GuestSolid *to=world.guest_solids+world.guest_count++;
-            *to=(GuestSolid){.solid=s,.owner=g->owner,.first=total};affine(to->placement,&g->placement);
+            if(to->solid!=s || to->first!=total)to->built=false;
+            to->solid=s;to->owner=g->owner;to->first=total;affine(to->placement,&g->placement);
             total+=s->count;
         }
     }
-    if(!world.guest_count)return true;
+    // Another guest may since have used the faces of those that left.
+    for(unsigned i=world.guest_count;i<before;i++)world.guest_solids[i].built=false;
+    if(!world.guest_count){world.joined_room=0;return true;}
     if(total>world.joined_capacity){
         // Leave the small normal heap to poses, scripts and cast models. The
         // linear arena has room for this contiguous CPU collision cache too.
@@ -1232,17 +1266,33 @@ static bool join_guest_collision(void){
         if(world.joined_masks)linearFree(world.joined_masks);
         if(world.joined_blocks)linearFree(world.joined_blocks);
         world.joined=triangles;world.joined_masks=masks;world.joined_blocks=blocks;
-        world.joined_capacity=capacity;
+        world.joined_capacity=capacity;world.joined_room=0;
     }
-    memcpy(world.joined,world.collision,r->faces*sizeof(Triangle));memcpy(world.joined_masks,r->masks_live,r->faces);
+    if(world.joined_room!=world.current+1){
+        own=(FaceChange){0,r->faces,true};
+        for(unsigned i=0;i<world.guest_count;i++)world.guest_solids[i].built=false;
+        world.joined_room=world.current+1;
+    }
+    if(own.first<own.end)memcpy(world.joined+own.first,world.collision+own.first,(own.end-own.first)*sizeof(Triangle));
+    if(own.masks)memcpy(world.joined_masks,r->masks_live,r->faces);
+    unsigned full_blocks=r->faces/16,first=UINT32_MAX,end=0;
+    if(own.first<own.end){
+        unsigned block=own.first/16;
+        if(block<full_blocks)memcpy(world.joined_blocks+block,r->live_blocks+block,(full_blocks-block)*sizeof(SceneBounds));
+        if(own.end>full_blocks*16){first=full_blocks*16;end=own.end;}
+    }
     for(unsigned i=0;i<world.guest_count;i++){
-        const GuestSolid *g=world.guest_solids+i;const Solid *s=g->solid;
+        GuestSolid *g=world.guest_solids+i;const Solid *s=g->solid;
         const CampaignProp *p=campaign_props+s->prop;const StageRoom *home=world.rooms+g->owner;
         C3D_Mtx placed,local,combined;matrix(&placed,g->placement);
         if(p->moved){matrix(&local,p->matrix);Mtx_Multiply(&combined,&placed,&local);}else combined=placed;
         float m[12];affine(m,&combined);
         bool level=fabsf(m[1])+fabsf(m[3])+fabsf(m[5])+fabsf(m[7])+fabsf(m[4]-1)<.0001f;
-        unsigned mask=prop_channels(p);
+        unsigned mask=prop_channels(p),state=mask|(p->moved?0x8000:0);
+        if(g->built && g->mask==state && !memcmp(g->matrix,m,sizeof m))continue;
+        g->built=true;g->mask=state;memcpy(g->matrix,m,sizeof m);
+        if(g->first<first)first=g->first;
+        if(g->first+s->count>end)end=g->first+s->count;
         for(unsigned j=0;j<s->count;j++){
             const Triangle *t=s->original+j;
             Point a=apply(m,t->a),b=apply(m,t->b),c=apply(m,t->c);float slope=t->normal_y;
@@ -1256,10 +1306,9 @@ static bool join_guest_collision(void){
                                             (p->moved?SCENE_MOVED:0);
         }
     }
-    unsigned full_blocks=r->faces/16;
-    memcpy(world.joined_blocks,r->live_blocks,full_blocks*sizeof(SceneBounds));
     scene_bind(world.joined,total,world.joined_masks,world.joined_blocks);
-    scene_refit(full_blocks*16,total-full_blocks*16);return true;
+    if(first<end)scene_refit(first,end-first);
+    return true;
 }
 static void set_membership(PropSet *set,unsigned id,bool present){
     if(set_contains(set,id)==present)return;
