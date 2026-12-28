@@ -24,6 +24,7 @@ typedef struct {float v[12];} Affine;
 typedef struct {Affine local;uint16_t parent,child,sibling,entity;bool active,blocked,panel,invalid_contact,damaging,lethal;unsigned stamp;} PropMotion;
 static const Affine identity={{1,0,0,0,1,0,0,0,1,0,0,0}};
 static PropMotion motion[CAMPAIGN_PROPS];
+_Static_assert((unsigned)DIRECTOR_PROPS==(unsigned)CAMPAIGN_PROPS,"one pause timer per prop");
 typedef struct {char magic[4];uint32_t entities,events,clips,messages,strings,bytes;} ScriptHeader;
 typedef struct {uint16_t sensor,leaf;} PushDoor;
 typedef struct {
