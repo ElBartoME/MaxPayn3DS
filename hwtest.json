@@ -6,6 +6,6 @@
   "elf": "build/hwtest/maxpayne-native.elf",
   "source_paths": ["source", "scripts/build_native.py", "tools/hwtest"],
   "hang_s": 60,
-  "script_help": "<frames> <keys> (A+RIGHT, - for none); touch <frames> <x> <y>; cpad <frames> <x> <y> [keys] (-155..155); cstick <frames> <x> <y> [keys]; stage <name> (p1_l1-1 and so on, from anywhere); load <slot>; waitctl [frames] (the player has control); god 0|1; place <x> <y> <z>; yaw <radians>; crowd <n> (beside a character in the n-th fullest room); slider <0-100|-1> (3D slider, -1 the real one); movies 0|1, comics 0|1 (off: skipped); pc 0|1 (from the next map on: files in sdmc:/3ds/hwtest/maxpayne/pc/campaign/ replace the installed game's, default on); where; mark / report <label> (frame times over that stretch, avg/worst, in the log)",
+  "script_help": "<frames> <keys> (A+RIGHT, - for none); touch <frames> <x> <y>; cpad <frames> <x> <y> [keys] (-155..155); cstick <frames> <x> <y> [keys]; stage <name> (p1_l1-1 and so on, from anywhere); load <slot>; waitctl [frames] (the player has control); god 0|1; place <x> <y> <z>; yaw <radians>; crowd <n> (beside a character in the n-th fullest room); slider <0-100|-1> (3D slider, -1 the real one); movies 0|1, comics 0|1 (off: skipped); pc 0|1 (from the next map on: files in sdmc:/3ds/hwtest/maxpayne/pc/campaign/ replace the installed game's, default on); arrive <object> <animation> (run the script of an object as if that animation had ended); where; mark / report <label> (frame times over that stretch, avg/worst, in the log)",
   "benches": {}
 }

@@ -215,7 +215,7 @@ static void begin(const char *stage, int slot) {
 	t.slot = slot; t.pending = true; t.started = false; t.step = WAIT_STAGE; t.left = WAIT_FRAMES;
 }
 static void command(const char *line) { // sets t.step when it takes time
-	char a[64] = ""; int f = 0, x = 0, y = 0; float u, v, w;
+	char a[64] = "", key[32] = ""; int f = 0, x = 0, y = 0; float u, v, w;
 	t.keys = 0; t.has_pad = t.has_stick = false;
 	if (sscanf(line, "touch %d %d %d", &f, &x, &y) == 3) { t.touch.px = (u16)x; t.touch.py = (u16)y; t.keys = KEY_TOUCH; }
 	else if (sscanf(line, "cpad %d %d %d %63s", &f, &x, &y, a) >= 3) { t.pad.dx = (s16)x; t.pad.dy = (s16)y; t.has_pad = true; if (a[0]) t.keys = hwtKeys(a); }
@@ -228,6 +228,12 @@ static void command(const char *line) { // sets t.step when it takes time
 	else if (sscanf(line, "yaw %f", &u) == 1) { if (playing()) director.state[0].yaw = u; return; }
 	else if (sscanf(line, "slider %d", &x) == 1) { t.slider = x < 0 ? -1.f : x / 100.f; return; }
 	else if (sscanf(line, "pc %d", &x) == 1) { pc_files = x; say("hwtest: PC files %s", x ? "on" : "off"); return; }
+	else if (sscanf(line, "arrive %63s %31s", a, key) == 2) {
+		const unsigned id = playing() ? director_find(a) : DIRECTOR_NONE;
+		if (id < director.count) director_event(id, EV_ARRIVE, key);
+		say("hwtest: arrive %s %s%s", a, key, id < director.count ? "" : ": no such object");
+		return;
+	}
 	else if (sscanf(line, "movies %d", &x) == 1) { t.movies = x; return; }
 	else if (sscanf(line, "comics %d", &x) == 1) { t.comics = x; return; }
 	else if (!strcmp(line, "mark")) { mark(); return; }
