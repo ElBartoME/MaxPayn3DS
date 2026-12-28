@@ -2,7 +2,7 @@
 #define MP_DIRECTOR_H
 #include "room.h"
 #include <stdio.h>
-enum { DIRECTOR_NONE=65535,DIRECTOR_EXITS=256,DIRECTOR_NOTES=24 };
+enum { DIRECTOR_NONE=65535,DIRECTOR_EXITS=256,DIRECTOR_NOTES=24,DIRECTOR_PROPS=512 };
 enum EventType { EV_START,EV_SWITCH,EV_SEND,EV_ENTITY,EV_LEAVE,EV_ARRIVE,EV_RETURN,EV_DEATH,EV_ACTIVATE,EV_SPECIAL,EV_FIRST_PICKUP,EV_PICKUP,EV_POSE,EV_CAMERA };
 typedef struct {
     uint16_t name,model,state,flags,room,prop,exit,pair,trigger,first_event,events,first_clip;
@@ -25,7 +25,7 @@ typedef struct {
     uint16_t notes[DIRECTOR_NOTES],note_count,next_level,objective,camera;
     CameraPath path;
     float speed,speed_target,speed_remaining;
-    float pause_remaining[256];
+    float pause_remaining[DIRECTOR_PROPS];
     uint32_t acoustic_revision[128];
     unsigned count;
     const EntityDef *def;
