@@ -2342,7 +2342,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
         if(director.next_level || director.finished) {
             async_log_watch(NULL);
             gyro_set_active(false);
-            if(director.next_level)game_rules_finish(player->hp/maximum_health());
+            if(director.next_level)game_rules_finish(director_text(director.next_level),player->hp/maximum_health()+inventory.pills*game_pill_fraction());
             if(director.next_level) snprintf(following,64,"%s",director_text(director.next_level));
             if(director.finished) {
                 following[0]=0;
@@ -2493,6 +2493,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
         float real=fminf(.05f,wall_time);previous=now;
         if(player_input && !player->dead){
             game_run.elapsed+=wall_time;game_run.chapter_time+=wall_time;
+            game_rules_watch(player->hp/maximum_health()+inventory.pills*game_pill_fraction(),wall_time);
             if(game_run.mode==NEW_YORK_MINUTE){
                 int before=(int)ceilf(game_run.remaining);
                 game_run.remaining=fmaxf(0,game_run.remaining-wall_time);
