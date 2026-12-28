@@ -189,10 +189,12 @@ def conversion_steps(disc, source, native, campaign):
 
 def validate_assets(native, campaign, locale, disc=None):
     from campaign_refs import check_maps, validate
+    from check_engine_limits import check as check_engine_limits
     from pack_campaign_text import encode
     if (native/'language.txt').read_text().strip() != locale or (campaign/'language.txt').read_text().strip() != locale:
         raise ValueError('Converted language mismatch')
     maps=check_maps(campaign)
+    check_engine_limits(campaign)
     for extension in ('evt','bounds','nav','surf','lights','dlg','blast'):
         if {f.stem for f in campaign.glob('*.'+extension)} != maps: raise ValueError('Incomplete '+extension+' files')
     for pattern, count in [('pages/*.565',211),('cast/*.actor',47),('cases/*.mesh',5),('weapons/*.mesh',13),
