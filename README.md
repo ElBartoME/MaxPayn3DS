@@ -78,7 +78,7 @@ same **complete, self-contained 3DSX** used by previous releases. No separate
 game-data file is installed on the console.
 
 1. [Download the current project ZIP](https://github.com/regularfoot/MaxPayn3DS/archive/refs/heads/main.zip) and **extract the entire folder**.
-2. **Windows version:** put your installed `Max Payne` folder (with `maxpayne.exe` and the `x_*.ras` files) beside the launchers. It is only read, never changed. Copies whose `maxpayne.exe` is encrypted by a store cannot be read.
+2. **Windows version:** put your installed `Max Payne` folder (with `maxpayne.exe` and the `x_*.ras` files) beside the launchers. It is only read, never changed. Copies whose `maxpayne.exe` is encrypted by a store cannot be read. The larger Windows maps currently need the extra memory of a **New 3DS**; an Old 3DS needs the Xbox version.
    **Xbox version:** put one uncompressed original Xbox image (**.iso**, **.xiso** or **.mdf**) beside the launchers. Any filename works. If several images are present, name just one `max_payne.iso`, `max_payne.xiso` or `max_payne.mdf` to select it. PlayStation images are not supported.
 3. Double-click **`Install-Windows.bat`** on 64-bit Windows, or **`Install-macOS.command`** on macOS (Intel or Apple Silicon).
 4. Wait for **Ready!** First launch downloads tools; disc conversion can take a while. It needs an internet connection and at least 12 GiB free space. If interrupted, rerun the same launcher to resume completed conversion steps.
