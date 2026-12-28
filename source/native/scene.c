@@ -290,10 +290,11 @@ static unsigned surface_patch(const Hit *floor,float radius,Point *vertices,unsi
             if(!(bits&1) || (masks && !(masks[j]&SCENE_BODY)))continue;
             const Triangle *t=triangles+j;
             if(wall?fabsf(t->normal_y)>.15f:t->normal_y<=.62f)continue;
-            Point poly[2][8]={{t->a,t->b,t->c}};
+            // Nearly every face fails here. Only the others are worth a copy.
+            if(!(fabsf(dot(add(t->a,p,-1),normal))<=.012f && fabsf(dot(add(t->b,p,-1),normal))<=.012f &&
+                 fabsf(dot(add(t->c,p,-1),normal))<=.012f))continue;
+            Point poly[2][8];poly[0][0]=t->a;poly[0][1]=t->b;poly[0][2]=t->c;
             unsigned n=3;
-            for(unsigned i=0;i<3;i++)
-                if(fabsf(dot(add(poly[0][i],p,-1),normal))>.012f)n=0;
             for(unsigned i=0;i<4 && n>=3;i++)
                 n=clip_floor(poly[i&1],n,poly[1-(i&1)],axes[i],dot(p,axes[i])+radius);
             for(unsigned i=2;i<n;i++){
