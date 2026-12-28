@@ -155,7 +155,8 @@ bool native_texture_upgrade(FILE *file,C3D_Tex *tex,size_t bytes){
 static bool blend_mips=true;
 void native_texture_blend_mips(bool blend){blend_mips=blend;}
 void native_texture_bind(int unit,C3D_Tex *tex){
-    if(tex && tex->maxLevel)C3D_TexSetFilterMipmap(tex,blend_mips?GPU_LINEAR:GPU_NEAREST);
+    // With one level there is nothing to blend, yet the GPU would read it twice.
+    if(tex)C3D_TexSetFilterMipmap(tex,blend_mips && tex->maxLevel?GPU_LINEAR:GPU_NEAREST);
     C3D_TexBind(unit,tex);
 }
 
