@@ -74,7 +74,25 @@ static const char *redirect(const char *path, char buf[160]) {
 	snprintf(buf, 160, TEST_DIR "%s", path + n);
 	return buf;
 }
-FILE *__wrap_fopen(const char *path, const char *mode) { char b[160]; return __real_fopen(redirect(path, b), mode); }
+// "pc 0|1": campaign files converted from the PC version, where the test folder has them, in place of the installed game's.
+// All of the game's campaign reads try romfs:/campaign/ first (campaign_file.c), so one place is enough. Takes effect with the next map.
+#define PC_DIR TEST_DIR "/pc/campaign/"
+static bool pc_files = true;
+static FILE *open_pc(const char *path, const char *mode) {
+	static const char root[] = "romfs:/campaign/";
+	const size_t n = sizeof root - 1;
+	char b[256];
+	if (!pc_files || mode[0] != 'r' || strchr(mode, '+') || strncmp(path, root, n)) return NULL;
+	if (snprintf(b, sizeof b, PC_DIR "%s", path + n) >= (int)sizeof b) return NULL;
+	FILE *f = __real_fopen(b, mode);
+	if (f) say("PC file %s", path + n);
+	return f;
+}
+FILE *__wrap_fopen(const char *path, const char *mode) {
+	FILE *f = open_pc(path, mode);
+	char b[160];
+	return f ? f : __real_fopen(redirect(path, b), mode);
+}
 int __wrap_rename(const char *from, const char *to) { char a[160], b[160]; return __real_rename(redirect(from, a), redirect(to, b)); }
 int __wrap_remove(const char *path) { char b[160]; return __real_remove(redirect(path, b)); }
 
@@ -209,6 +227,7 @@ static void command(const char *line) { // sets t.step when it takes time
 	else if (sscanf(line, "place %f %f %f", &u, &v, &w) == 3) { if (playing()) { director.state[0].position.x = u; director.state[0].position.y = v; director.state[0].position.z = w; } return; }
 	else if (sscanf(line, "yaw %f", &u) == 1) { if (playing()) director.state[0].yaw = u; return; }
 	else if (sscanf(line, "slider %d", &x) == 1) { t.slider = x < 0 ? -1.f : x / 100.f; return; }
+	else if (sscanf(line, "pc %d", &x) == 1) { pc_files = x; say("hwtest: PC files %s", x ? "on" : "off"); return; }
 	else if (sscanf(line, "movies %d", &x) == 1) { t.movies = x; return; }
 	else if (sscanf(line, "comics %d", &x) == 1) { t.comics = x; return; }
 	else if (!strcmp(line, "mark")) { mark(); return; }
