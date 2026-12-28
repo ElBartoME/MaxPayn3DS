@@ -2324,8 +2324,8 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
     ui_loading_progress(90);
     if(!preload_stage_models() || !warm_entry_models())goto done;
     unsigned promoted=campaign_upgrade_graphics();
-    if(log_file)fprintf(log_file,"LOAD graphics auto extra_textures=%u linear_free=%lu vram_free=%lu\n",
-        promoted,(unsigned long)linearSpaceFree(),(unsigned long)vramSpaceFree());
+    if(log_file)fprintf(log_file,"LOAD graphics auto extra_textures=%u linear_free=%lu vram_free=%lu second_core=%d\n",
+        promoted,(unsigned long)linearSpaceFree(),(unsigned long)vramSpaceFree(),actor_second_core());
     // A worker needs its own stack. If the system cannot provide it, use
     // the verified manual write path for this map instead of aborting load.
     bool background_saves=async_save_open();

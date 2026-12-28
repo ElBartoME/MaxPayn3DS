@@ -45,6 +45,8 @@ bool actor_double_buffered(void);
 void actor_prepare(const Animation *anim,float pitch,unsigned instance,bool embedded_weapon,uint64_t now);
 // Call after the last actor_prepare of a frame, before anything uses the vertices.
 void actor_finish(void);
+// Whether the system granted the core that shares the skinning.
+bool actor_second_core(void);
 bool actor_face(unsigned instance,const char *skin,unsigned variant);
 Point actor_center(void);
 float actor_camera_offset(const Animation *anim);
