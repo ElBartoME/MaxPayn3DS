@@ -20,6 +20,7 @@ _Static_assert(sizeof(Combatant)==88,"combatant bank layout");
 typedef struct {
     Combatant *combatants;
     const Combatant **by_actor;
+    uint16_t use_target; // What the use button would reach now, or DIRECTOR_NONE.
     bool skip_death_view,can_use,dodge_immortal,dodge_pass_projectiles;
     bool exits[DIRECTOR_EXITS],ai_exits[DIRECTOR_EXITS],controls,player_slow,collision_dirty,novel,finished,autosave,widescreen,failed,reload;
     uint16_t notes[DIRECTOR_NOTES],note_count,next_level,objective,camera;
