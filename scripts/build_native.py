@@ -52,7 +52,7 @@ def build_hwtest():
     names = re.findall(r"source/'([a-z_]+)\.c'", Path(__file__).read_text(encoding='utf-8'))
     wrapped = ('main','aptMainLoop','hidScanInput','hidKeysDown','hidKeysHeld','hidTouchRead','hidCircleRead','irrstCstickRead',
                'C3D_FrameBegin','C3D_FrameEnd','gspWaitForEvent','fopen','rename','remove','ui_menu','campaign_play','director_open',
-               'movie_play','comic_campaign','C3D_TexBind','C3D_FrameDrawOn','svcBreak','abort')
+               'movie_play','comic_campaign','C3D_TexBind','C3D_FrameDrawOn','C3D_DrawArrays','particles_queue','particles_gpu_time','alpha_submit','svcBreak','abort')
     gcc = arm/'bin/arm-none-eabi-gcc'
     def compile_one(name):
         if name == 'hwtest':  # ctr-hwtest's library is not written for -Wextra -Werror

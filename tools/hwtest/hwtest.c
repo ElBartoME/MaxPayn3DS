@@ -171,6 +171,26 @@ static void crowd(int n) {
 	}
 }
 
+// "fight <n>": bring up to n armed characters to Max, in an arc in front of him, and make them attack.
+// They get plenty of health, so that the fight lasts through a measurement.
+static void fight(int n) {
+	if (!playing()) return;
+	const EntityState *p = director.state;
+	int brought = 0;
+	for (unsigned i = 1; i < director.count && brought < n; i++) {
+		EntityState *e = director.state + i;
+		const char *gun = director_text(e->weapon);
+		if (!(director.def[i].flags & 4) || !e->enabled || e->dead || !gun || !gun[0] || !strcmp(gun, "none")) continue;
+		const float a = p->yaw + .35f * (brought - (n - 1) * .5f), far = 2.6f + .5f * (brought & 1);
+		e->room = p->room; e->position = p->position;
+		e->position.x += far * sinf(a); e->position.z += far * cosf(a); e->yaw = a + 3.14159f;
+		e->activated = e->hostile = true; e->target = DIRECTOR_NONE; e->aim = 0; e->hp = 1000;
+		say("FIGHT %s with %s", director_text(director.def[i].model), gun);
+		brought++;
+	}
+	say("FIGHT brought=%d", brought);
+}
+
 // ---------------------------------------------------------------- script
 static void begin(const char *stage, int slot) {
 	snprintf(t.stage, sizeof t.stage, "%s", stage);
@@ -194,7 +214,13 @@ static void command(const char *line) { // sets t.step when it takes time
 	else if (!strcmp(line, "mark")) { mark(); return; }
 	else if (sscanf(line, "report %63s", a) == 1) { report(a); report_reads(a); return; }
 	else if (sscanf(line, "crowd %d", &x) == 1) { crowd(x); return; }
-	else if (sscanf(line, "exp %d", &x) == 1) { experiment = (unsigned)x; return; }
+	else if (sscanf(line, "fight %d", &x) == 1) { fight(x); return; }
+	else if (sscanf(line, "exp %d", &x) == 1) {
+		// 512: wait for the GPU before skinning, as if some vertices had one page only
+		extern unsigned single_vertex_pages;
+		if ((x ^ (int)experiment) & 512) single_vertex_pages += x & 512 ? 1 : -1;
+		experiment = (unsigned)x; return;
+	}
 	else if (!strcmp(line, "where")) { where(); return; }
 	else if (sscanf(line, "%d %63s", &f, a) == 2) t.keys = hwtKeys(a);
 	else { say("hwtest: script line not understood: %s", line); return; }
@@ -252,13 +278,15 @@ void __wrap_gspWaitForEvent(GSPGPU_Event id, bool next) { // the menus draw with
 
 // ---------------------------------------------------------------- "exp <bits>": what the GPU's time goes into (pictures get worse)
 // 1 no blending between mip levels, 2 textures from the third mip level on, 4 only the lower quarter of the screen is filled,
+// 4096 no particles, 1024 the picture shrunk to 8x8 pixels, 2048 one triangle per batch,
+// 64 only 8x8 pixels are filled, 128 no DrawArrays at all, 256 log one frame's vertex count,
 // 8 no mip bias, 32 blending between mip levels in 3D too, as before, 16 every batch with a small texture (nearly no texture reads)
 static unsigned experiment;
 void __real_C3D_TexBind(int unit, C3D_Tex *tex);
 void __wrap_C3D_TexBind(int unit, C3D_Tex *tex) {
 	static struct { C3D_Tex *tex; C3D_Tex copy; } slot[256];
 	static unsigned next;
-	if (experiment && tex) {
+	if ((experiment & 63) && tex) {
 		C3D_Tex *c = &slot[next++ % 256].copy; // citro3d keeps the pointer until the draw call
 		*c = *tex;
 		if (experiment & 1) C3D_TexSetFilterMipmap(c, GPU_NEAREST);
@@ -270,10 +298,29 @@ void __wrap_C3D_TexBind(int unit, C3D_Tex *tex) {
 	}
 	__real_C3D_TexBind(unit, tex);
 }
+// 32768 all smoke and fire however slow, 16384 no blended surfaces of any kind
+void __real_alpha_submit(int style, const C3D_Mtx *transform, unsigned view, C3D_BufInfo *buffer, unsigned first, unsigned count, C3D_Tex *texture, C3D_Tex *light, u32 color);
+void __wrap_alpha_submit(int style, const C3D_Mtx *transform, unsigned view, C3D_BufInfo *buffer, unsigned first, unsigned count, C3D_Tex *texture, C3D_Tex *light, u32 color) {
+	if (!(experiment & 16384)) __real_alpha_submit(style, transform, view, buffer, first, count, texture, light, color);
+}
+void __real_particles_gpu_time(bool stereo, float ms);
+void __wrap_particles_gpu_time(bool stereo, float ms) { __real_particles_gpu_time(stereo && !(experiment & 32768), ms); }
+void __real_particles_queue(const C3D_Mtx *view);
+void __wrap_particles_queue(const C3D_Mtx *view) { if (!(experiment & 4096)) __real_particles_queue(view); }
+void __real_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size);
+void __wrap_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
+	static unsigned drawn, batches; static u32 frame;
+	if (frame != C3D_FrameCounter(0)) { if (experiment & 256) { say("DRAWN vertices=%u batches=%u", drawn, batches); experiment &= ~256u; } drawn = batches = 0; frame = C3D_FrameCounter(0); }
+	drawn += size; batches++;
+	if (experiment & 2048 && size > 3) size = 3;
+	if (!(experiment & 128)) __real_C3D_DrawArrays(primitive, first, size);
+}
 bool __real_C3D_FrameDrawOn(C3D_RenderTarget *target);
 bool __wrap_C3D_FrameDrawOn(C3D_RenderTarget *target) {
 	const bool ok = __real_C3D_FrameDrawOn(target);
 	if (experiment & 4) C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, target->frameBuf.width, 100);
+	if (experiment & 1024) C3D_SetViewport(0, 0, 8, 8);
+	if (experiment & 64) C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 8, 8);
 	return ok;
 }
 

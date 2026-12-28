@@ -7,6 +7,7 @@ static struct {
     C3D_BufInfo binding;
     C3D_Tex mask;
     unsigned count;
+    VertexPages pages;
 } glow;
 static void glow_open(void){
     if(!C3D_TexInit(&glow.mask,32,32,GPU_LA8))return;
@@ -16,6 +17,7 @@ static void glow_open(void){
         if(glow.vertices)linearFree(glow.vertices);
         glow.vertices=NULL;C3D_TexDelete(&glow.mask);return;
     }
+    vertex_pages_open(&glow.pages,glow.vertices,&glow.binding,LIGHT_VERTICES*sizeof(ShadowVertex),sizeof(ShadowVertex),3,0x210);
     uint16_t *pixels=glow.mask.data;
     for(unsigned y=0;y<32;y++)for(unsigned x=0;x<32;x++){
         unsigned tile=(y/8*4+x/8)*64;
@@ -44,6 +46,7 @@ static void source_bloom(const Camera *c,Point p,float radius,unsigned strength,
 static void glow_prepare(const Camera *c){
     glow.count=0;
     if(!glow.vertices)return;
+    glow.vertices=vertex_pages_flip(&glow.pages,&glow.binding);
     Point src,aim;
     float gain=campaign_flash_source(&src,&aim);
     Point hot[2];float intensity[2];

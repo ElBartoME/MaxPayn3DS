@@ -71,6 +71,8 @@ static C3D_TexEnv world_env;
 
 enum { SHADOW_ACTORS=7, SHADOW_VERTICES=72 };
 typedef struct {Point pos;float uv[2];uint8_t color[4];} ShadowVertex;
+#include "vertex_pages.h"
+unsigned single_vertex_pages;
 #include "new_lights.h"
 static struct {
     C3D_Tex falloff;
@@ -78,6 +80,7 @@ static struct {
     C3D_BufInfo binding;
     ShadowVertex *vertices;
     unsigned first[SHADOW_ACTORS],count[SHADOW_ACTORS],used;
+    VertexPages pages;
 } shadows;
 
 static void shadows_open(void){
@@ -88,6 +91,7 @@ static void shadows_open(void){
         if(shadows.vertices)linearFree(shadows.vertices);
         shadows.vertices=NULL;C3D_TexDelete(&shadows.falloff);return;
     }
+    vertex_pages_open(&shadows.pages,shadows.vertices,&shadows.binding,SHADOW_ACTORS*SHADOW_VERTICES*sizeof(ShadowVertex),sizeof(ShadowVertex),3,0x210);
     // PICA stores the radial mask in 8x8 Morton tiles.
     uint8_t *pixels=shadows.falloff.data;
     for(unsigned y=0;y<32;y++)for(unsigned x=0;x<32;x++){
@@ -103,7 +107,7 @@ static void shadows_open(void){
 }
 static void prepare_shadows(unsigned visible,const Camera *camera){
     if(!shadows.vertices)return;
-    shadows.used=0;
+    shadows.used=0;shadows.vertices=vertex_pages_flip(&shadows.pages,&shadows.binding);
     memset(shadows.count,0,sizeof shadows.count);
     // local_cast orders NPCs by distance. Share one clipped mesh across eyes.
     for(unsigned slot=0;slot<SHADOW_ACTORS;slot++){
@@ -362,9 +366,9 @@ void room_close(void) {
     // Detaching the target drains queued draws before their inputs are freed.
     if (right_target) C3D_RenderTargetDelete(right_target);
     if (target) C3D_RenderTargetDelete(target);
-    if(glow.vertices){linearFree(glow.vertices);C3D_TexDelete(&glow.mask);glow.vertices=NULL;glow.count=0;}
+    if(glow.vertices){vertex_pages_close(&glow.pages);C3D_TexDelete(&glow.mask);glow.vertices=NULL;glow.count=0;}
     if(shadows.vertices){
-        C3D_TexDelete(&shadows.falloff);linearFree(shadows.vertices);shadows.vertices=NULL;
+        C3D_TexDelete(&shadows.falloff);vertex_pages_close(&shadows.pages);shadows.vertices=NULL;
     }
     if (clear_vertices) linearFree(clear_vertices);
     clear_vertices=NULL;
@@ -464,10 +468,42 @@ static C3D_FogLut *campaign_fog(float projection_near) {
     }
     return &sky;
 }
+// Citro3D has one command buffer and starts it over once the GPU has read it.
+// With both eyes on, frames alternate between its halves instead: one is being
+// drawn while the CPU records the next. The GPU still gets whole frames only.
+static struct {
+    u32 *base;unsigned size,half; // In words. The half that the last frame used.
+    bool on;
+    u32 *eye[2];unsigned words[2];
+} recorder;
+static void record_begin(void){
+    recorder.on=true;recorder.half^=1;
+    GPUCMD_SetBuffer(recorder.base+recorder.half*(recorder.size/2),recorder.size/2,0);
+}
+static void record_eye(unsigned side){
+    // What C3D_FrameSplit adds when it closes a list. It can only do so for one of the two.
+    GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_FLUSH,1);
+    GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_INVALIDATE,1);
+    GPUCMD_AddWrite(GPUREG_EARLYDEPTH_CLEAR,1);
+    recorder.eye[side]=gpuCmdBuf;recorder.words[side]=gpuCmdBufOffset;
+    // Closing the first list appends to it. Leave room before the second.
+    unsigned next=(gpuCmdBufOffset+64+3)&~3u;
+    GPUCMD_SetBuffer(gpuCmdBuf+next,gpuCmdBufSize-next,0);
+}
+// The GPU is idle and a Citro3D frame has begun: hand over both lists.
+static void record_submit(void){
+    recorder.on=false;
+    C3D_FrameDrawOn(target);C3D_FrameDrawOn(right_target); // Schedules their transfers to the LCD.
+    GPUCMD_SetBuffer(recorder.eye[0],recorder.words[0]+64,recorder.words[0]);
+    C3D_FrameSplit(GX_CMDLIST_FLUSH);
+    GPUCMD_SetBuffer(recorder.eye[1],recorder.words[1]+64,recorder.words[1]);
+}
 static void clear_eye(C3D_RenderTarget *screen,u32 color,bool linear) {
     // Clear in the drawing command list so color, depth and stencil are ready
     // before the first draw for this eye, with no separate GX memory fill.
-    C3D_FrameDrawOn(screen);
+    if(recorder.on){
+        C3D_SetFrameBuf(&screen->frameBuf);C3D_SetViewport(0,0,screen->frameBuf.width,screen->frameBuf.height);
+    }else C3D_FrameDrawOn(screen);
     C3D_Mtx clip;
     Mtx_Identity(&clip);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_location,&clip);
@@ -660,32 +696,24 @@ static float cinematic_near_clip(void){
     }
     return clip;
 }
+static bool begin_drawing(void){
+    u64 section=svcGetSystemTick();
+    async_log_watch("gpu-queue");
+    if(!C3D_FrameBegin(0)){async_log_watch(NULL);return false;}
+    recorder.base=gpuCmdBuf;recorder.size=gpuCmdBufSize;
+    particles_gpu_time(stereo_active,C3D_GetDrawingTime());
+    draw_timing.wait+=svcGetSystemTick()-section;return true;
+}
 static void render_frame(const Player *p,const Animation *anim,const Camera *camera,const Effects *fx,const Mission *mission,
                          const Enemy *cast,unsigned count,bool unarmed,unsigned zoom) {
-    u64 section=svcGetSystemTick();draw_timing=(RoomDrawTiming){0};
-    // Drain the previous GPU queue before touching shared vertices. The CPU
-    // can now prepare the offscreen frame while the LCD finishes its scan.
-    async_log_watch("gpu-queue");
-    if (!C3D_FrameBegin(0)){async_log_watch(NULL);return;}
-    draw_timing.wait=svcGetSystemTick()-section;section=svcGetSystemTick();
+    static unsigned last_words;
+    draw_timing=(RoomDrawTiming){0};
+    // Skin and build effects while the GPU still draws the previous frame. If
+    // any vertices have one page only, drain the GPU queue before touching them.
+    bool ahead=!mission && !single_vertex_pages && actor_double_buffered();
+    if(!ahead && !begin_drawing())return;
+    u64 section=svcGetSystemTick();
     async_log_watch("skin-and-poses");
-    // 24-bit scanout preserves the filtered lighting; 565 rounded the final
-    // lit image back to 32 red/blue levels even with an RGBA8 render target.
-    float slider=osGet3DSliderState();
-    if((gfxGetScreenFormat(GFX_TOP)!=GSP_BGR8_OES || gfxIs3D()!=(slider>0)) && gspIsPresentPending(GFX_TOP))
-        gspWaitForVBlank0();
-    gfxSetScreenFormat(GFX_TOP,GSP_BGR8_OES);
-    if (slider>0 && !right_target && !stereo_failed) {
-        right_target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
-        if(!right_target && pose_bank_trim_cache())right_target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
-        if (right_target) C3D_RenderTargetSetOutput(right_target,GFX_TOP,GFX_RIGHT,
-            GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
-        else stereo_failed=true;
-    }
-    stereo_active=right_target && slider>0;
-    select_samples(stereo_active);
-    native_texture_blend_mips(!stereo_active);
-    gfxSet3D(stereo_active);
     unsigned visible=0;
     unsigned instances=1+count;
     u64 now=svcGetSystemTick();
@@ -714,8 +742,35 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     async_log_watch("effects");
     if(!mission){prepare_shadows(visible,camera);glow_prepare(camera);campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
     effects_prepare(fx,camera,zoom,!mission && director.controls && director.can_use);
-    draw_timing.effects=svcGetSystemTick()-section;section=svcGetSystemTick();
+    draw_timing.effects=svcGetSystemTick()-section;
+    float slider=osGet3DSliderState();
+    // Recording ahead needs a settled stereo mode, since changing it touches
+    // the targets, and a last frame that filled at most half of its half.
+    bool record=ahead && recorder.base && slider>0 && stereo_active && right_target && gfxIs3D() &&
+        gfxGetScreenFormat(GFX_TOP)==GSP_BGR8_OES && target->frameBuf.width==240 && last_words<recorder.size/4;
+    if(ahead && !record && !begin_drawing())return;
+    section=svcGetSystemTick();
     async_log_watch("draw-commands");
+    if(record)record_begin();
+    else {
+    recorder.half=0;
+    // 24-bit scanout preserves the filtered lighting; 565 rounded the final
+    // lit image back to 32 red/blue levels even with an RGBA8 render target.
+    if((gfxGetScreenFormat(GFX_TOP)!=GSP_BGR8_OES || gfxIs3D()!=(slider>0)) && gspIsPresentPending(GFX_TOP))
+        gspWaitForVBlank0();
+    gfxSetScreenFormat(GFX_TOP,GSP_BGR8_OES);
+    if (slider>0 && !right_target && !stereo_failed) {
+        right_target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
+        if(!right_target && pose_bank_trim_cache())right_target=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
+        if (right_target) C3D_RenderTargetSetOutput(right_target,GFX_TOP,GFX_RIGHT,
+            GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
+        else stereo_failed=true;
+    }
+    stereo_active=right_target && slider>0;
+    select_samples(stereo_active);
+    native_texture_blend_mips(!stereo_active);
+    gfxSet3D(stereo_active);
+    }
     C3D_FVec eye=FVec3_New(camera->eye.x,camera->eye.y,camera->eye.z);
     C3D_FVec aim=FVec3_Add(eye,FVec3_New(camera->forward.x,camera->forward.y,camera->forward.z));
     C3D_Mtx view;
@@ -732,21 +787,28 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
         C3D_Mtx lens;
         for (int side=0;side<2;side++) {
             // Keep the framebuffer cache flush between stereo command lists.
-            if(side){
+            if(side && !record){
                 first_eye_words=gpuCmdBufOffset;
                 C3D_FrameSplit(GX_CMDLIST_FLUSH);
             }
             float iod=(side?1.f:-1.f)*.064f*slider*lens_scale/zoom;
             Mtx_PerspStereoTilt(&lens,fov,400.f/240.f,clip,far_clip,iod,zoom>1?SCOPE_FOCUS:STEREO_FOCUS,true);
             draw_eye(side?right_target:target,&lens,&view,clip,p,anim,mission,cast,unarmed,visible,fx);
+            if(record)record_eye(side);
         }
     } else if (zoom>1 || scale!=1 || clip!=near_clip) {
         C3D_Mtx lens;
         Mtx_PerspTilt(&lens,fov,400.f/240.f,clip,far_clip,true);
         draw_eye(target,&lens,&view,clip,p,anim,mission,cast,unarmed,visible,fx);
     } else draw_eye(target,&projection,&view,clip,p,anim,mission,cast,unarmed,visible,fx);
-    draw_timing.commands=svcGetSystemTick()-section;section=svcGetSystemTick();
-    async_log_gpu_frame(mission?(unsigned)mission->room:campaign_room_id(),first_eye_words+gpuCmdBufOffset,stereo_active?2:1);
+    draw_timing.commands=svcGetSystemTick()-section;
+    if(record){
+        if(!begin_drawing()){recorder.on=false;return;}
+        record_submit();first_eye_words=recorder.words[0];
+    }
+    section=svcGetSystemTick();
+    last_words=first_eye_words+gpuCmdBufOffset;
+    async_log_gpu_frame(mission?(unsigned)mission->room:campaign_room_id(),last_words,stereo_active?2:1);
     // Citro3D schedules the display transfers at FrameEnd, after both eyes.
     // Wait only if the previous swap is still pending or this refresh already
     // has a submission. A slow frame must not discard another whole refresh.
