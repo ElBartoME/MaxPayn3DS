@@ -4,6 +4,8 @@
 #include <stdio.h>
 
 void *native_asset_alloc(size_t bytes);
+// Moves a texture to video memory if that leaves reserve bytes there.
+bool native_texture_to_vram(C3D_Tex *tex,size_t reserve);
 bool native_texture_read(FILE *file,C3D_Tex *tex);
 bool native_texture_read_skin(FILE *file,C3D_Tex *tex);
 bool native_texture_read_or_share(FILE *file,C3D_Tex *tex,const C3D_Tex *candidate,bool *shared);

@@ -312,13 +312,14 @@ enum { INDEXED=0x80000000u };
 // Blended surfaces keep plain vertices: their depth offset reads them, and the
 // blend queue draws them as they are.
 // The GPU reads video memory without competing with the CPU for main memory.
+// The render targets come later: one of twice the width, one for the second
+// eye. Lightmaps go before geometry. Every room pixel samples one, without mipmaps.
+enum { VRAM_TARGETS=2304u<<10, VRAM_LIGHTMAPS=1152u<<10 };
 static void move_to_vram(Mesh *m,size_t bytes){
-    // Kept for the render targets, which come later: one of twice the width, one for the second eye.
-    const size_t targets=2560u<<10;
     bytes=(bytes+15)&~15u;
     Vertex *fast=vramAlloc(bytes);if(!fast)return;
     // libctru knows the free space only once something was allocated.
-    if(vramSpaceFree()<targets){vramFree(fast);return;}
+    if(vramSpaceFree()<VRAM_TARGETS+VRAM_LIGHTMAPS){vramFree(fast);return;}
     GSPGPU_FlushDataCache(m->vertices,bytes);
     C3D_SyncTextureCopy((u32*)m->vertices,0,(u32*)fast,0,bytes,8);
     m->indices=(uint16_t*)((uint8_t*)fast+((uint8_t*)m->indices-(uint8_t*)m->vertices));
@@ -848,6 +849,7 @@ static bool load_textures(const Mesh *m,unsigned base_limit,unsigned world_limit
             if(!seek_to(index) || !native_texture_read_limit(world.file,&world.textures[id],limit,relight))return false;
             if(!j && m!=&world.sky && world.enhanced && world.textures[id].fmt==GPU_RGB565)
                 C3D_TexSetLodBias(world.textures+id,-.25f);
+            if(j && world.enhanced)native_texture_to_vram(world.textures+id,VRAM_TARGETS);
             world.loaded[id]=true;
             if(ftell(world.file)!=(long)world.offset[index+1]) return false;
         }
@@ -1877,24 +1879,35 @@ static bool ray_solids(const StageRoom *r,const PropSet *guests,Point start,Poin
         if(emitter!=DIRECTOR_NONE && g->prop>=0 && director_emitter_prop(emitter,g->prop))continue;
         const CampaignProp *p=g->prop<0?NULL:campaign_props+g->prop;
         if(p && (!(prop_channels(p)&mask) || !solid_overlaps(g,lo,hi)))continue;
+        // For a moved prop, take the box of the ray to its authored place once,
+        // slightly enlarged, instead of moving every face to the ray.
+        Point low=lo,high=hi;
+        if(p && p->moved){
+            C3D_Mtx back;matrix(&back,p->matrix);
+            if(fabsf(Mtx_Inverse(&back))<.0001f)continue; // Scaled away: nothing to hit.
+            C3D_FVec middle=Mtx_MultiplyFVecH(&back,FVec3_New((lo.x+hi.x)*.5f,(lo.y+hi.y)*.5f,(lo.z+hi.z)*.5f));
+            float size[3];
+            for(unsigned k=0;k<3;k++)size[k]=.002f+.5f*(fabsf(back.r[k].x)*(hi.x-lo.x)+fabsf(back.r[k].y)*(hi.y-lo.y)+fabsf(back.r[k].z)*(hi.z-lo.z));
+            low=(Point){middle.x-size[0],middle.y-size[1],middle.z-size[2]};
+            high=(Point){middle.x+size[0],middle.y+size[1],middle.z+size[2]};
+        }
         for(unsigned first=0;first<g->count;){
             unsigned face=g->first+first,n=16-face%16;
             if(n>g->count-first)n=g->count-first;
             const Triangle *t=g->original+first;first+=n;
             const SceneBounds *b=r->blocks+face/16;
-            if(!p || !p->moved){
-                if(hi.x<b->low.x || lo.x>b->high.x || hi.y<b->low.y || lo.y>b->high.y || hi.z<b->low.z || lo.z>b->high.z)continue;
-            }else if(g->count>16){
-                // Remote actors on a moving train probe the floor every tick.
-                // Transform the original block box before its triangles. The
-                // first and last blocks may also contain neighbouring solids,
-                // which only makes these bounds more conservative.
-                Point lower={lo.x-.001f,lo.y-.001f,lo.z-.001f},upper={hi.x+.001f,hi.y+.001f,hi.z+.001f};
-                if(!bounds_overlap(b->low,b->high,p->matrix,lower,upper))continue;
-            }
+            // Remote actors on a moving train probe the floor every tick. The
+            // first and last blocks may also contain neighbouring solids, which
+            // only makes these bounds more conservative.
+            if(high.x<b->low.x || low.x>b->high.x || high.y<b->low.y || low.y>b->high.y || high.z<b->low.z || low.z>b->high.z)continue;
             for(unsigned k=0;k<n;k++){
                 if(!((r->materials[face+k]>>4)&mask))continue;
-                Triangle v=t[k];
+                const Triangle *u=t+k;
+                if(p && p->moved &&
+                   ((low.x>u->a.x && low.x>u->b.x && low.x>u->c.x) || (high.x<u->a.x && high.x<u->b.x && high.x<u->c.x) ||
+                    (low.y>u->a.y && low.y>u->b.y && low.y>u->c.y) || (high.y<u->a.y && high.y<u->b.y && high.y<u->c.y) ||
+                    (low.z>u->a.z && low.z>u->b.z && low.z>u->c.z) || (high.z<u->a.z && high.z<u->b.z && high.z<u->c.z)))continue;
+                Triangle v=*u;
                 if(p && p->moved){v.a=apply(p->matrix,v.a);v.b=apply(p->matrix,v.b);v.c=apply(p->matrix,v.c);}
                 float distance=limit;Point candidate;
                 if(!scene_triangle(&v,start,dir,&distance,&candidate))continue;
