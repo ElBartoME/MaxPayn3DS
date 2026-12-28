@@ -626,7 +626,12 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
             C3D_TexEnvSrc(env,C3D_RGB,GPU_TEXTURE0,old_model?GPU_CONSTANT:GPU_PRIMARY_COLOR,GPU_CONSTANT);
             C3D_TexEnvFunc(env,C3D_RGB,GPU_MODULATE);
             C3D_TexEnvScale(env,C3D_RGB,old_model?GPU_TEVSCALE_1:GPU_TEVSCALE_2);
-            actor_draw(pose,i,!mission || (i?cast[i-1].unarmed:unarmed),mission?NULL:&model_view,body_view,old_model);
+            // The bounds are one frame old, so leave some room for the movement.
+            Point low,high;const float reach=.4f;
+            if(mission || !actor_bounds(i,&low,&high) ||
+               campaign_box_visible(body_view,&model_view,(Point){low.x-reach,low.y-reach,low.z-reach},
+                                    (Point){high.x+reach,high.y+reach,high.z+reach}))
+                actor_draw(pose,i,!mission || (i?cast[i-1].unarmed:unarmed),mission?NULL:&model_view,body_view,old_model);
             C3D_SetAttrInfo(&actor_attr);
             env=C3D_GetTexEnv(0);
             C3D_TexEnvScale(env,C3D_RGB,GPU_TEVSCALE_1);

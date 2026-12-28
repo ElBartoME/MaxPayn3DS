@@ -162,6 +162,27 @@ class BuilderTests(unittest.TestCase):
                 self.assertEqual(list(output.glob('*.cia')), [output/'MaxPayn3DS-Mini.cia'])
                 self.assertEqual((output/'MaxPayn3DS-Mini.cia').read_bytes(), selected.read_bytes())
 
+    def test_windows_campaign_goes_beside_the_game(self):
+        from unittest.mock import patch
+        from campaign_romfs import Rom
+        with TemporaryDirectory() as scratch, patch('install_game.validate_assets'):
+            root = Path(scratch); native = root/'native'; output = root/'sd'
+            native.mkdir(); (native/'language.txt').write_text('en')
+            def packed():
+                with (output/'maxpayne.3dsx').open('rb') as f: return set(Rom(f).index)
+            for first, separate in (('part1_level1.mpc', True), ('p1_l1-1.mpc', False)):
+                campaign = root/first; (campaign/'cast').mkdir(parents=True); (campaign/'sounds').mkdir()
+                (campaign/first).write_bytes(b'map'); (campaign/'cast/a.actor').write_bytes(b'actor')
+                (campaign/'sounds/raw.wav').write_bytes(b'source'); (campaign/'b.partial').write_bytes(b'')
+                output = root/('sd'+str(separate))
+                stale = output/'campaign/old.mpc'
+                if separate: stale.parent.mkdir(parents=True); stale.write_bytes(b'')
+                package_prepared(ROOT, native, campaign, output, 'en')
+                names = {f.relative_to(output/'campaign').as_posix() for f in (output/'campaign').rglob('*') if f.is_file()}
+                self.assertEqual(names, {first, 'cast/a.actor'} if separate else set())
+                self.assertEqual(packed(), {'language.txt'} if separate else {'language.txt', 'campaign/'+first, 'campaign/cast/a.actor'})
+                self.assertFalse((output/'campaign.partial').exists())
+
     def test_hbl_language_and_version_match_embedded_icon(self):
         version = (ROOT/'VERSION').read_text().strip()
         for locale in ('en', 'ru'):

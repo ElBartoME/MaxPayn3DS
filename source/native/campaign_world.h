@@ -1,6 +1,7 @@
 #ifndef MP_CAMPAIGN_WORLD_H
 #define MP_CAMPAIGN_WORLD_H
 #include "scene.h"
+#include "world_depth.h"
 #ifdef __3DS__
 #include <citro3d.h>
 #else
@@ -37,8 +38,9 @@ unsigned campaign_view_count(void);
 unsigned campaign_first_view(unsigned room);
 unsigned campaign_next_view(unsigned view);
 bool campaign_view_enabled(unsigned view,const bool *enabled);
-bool campaign_cast_view(unsigned view,const Camera *camera,float slope);
+bool campaign_cast_view(unsigned view,const Camera *camera,float slope,CastWindow *clip);
 const C3D_Mtx *campaign_visible_transform(unsigned view);
+bool campaign_box_visible(unsigned view,const C3D_Mtx *clip,Point low,Point high);
 bool campaign_anchor_mark(Impact *mark,unsigned face);
 bool campaign_mark_pose(const Impact *mark,Point *center,Point *normal);
 const char *campaign_room_surface(unsigned room,unsigned face);

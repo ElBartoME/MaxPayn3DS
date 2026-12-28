@@ -19,6 +19,8 @@ bool actor_campaign_moves(void);
 float actor_duration(Clip clip);
 float actor_equipped_duration(const Animation *a,Clip clip);
 void actor_preload(const char *name);
+// Where the body is in its own space, for leaving it out of a view.
+bool actor_bounds(unsigned instance,Point *low,Point *high);
 bool actor_warm_nearby(const char *skin,bool face,unsigned *budget);
 bool actor_cast(unsigned count,const char *const *skins,const unsigned *entities);
 bool actor_enemies(unsigned count);
