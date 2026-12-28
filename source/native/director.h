@@ -21,9 +21,10 @@ typedef struct {
     Combatant *combatants;
     const Combatant **by_actor;
     bool skip_death_view,can_use,dodge_immortal,dodge_pass_projectiles;
-    bool exits[DIRECTOR_EXITS],ai_exits[DIRECTOR_EXITS],controls,player_slow,collision_dirty,novel,finished,autosave,widescreen,failed,reload;
+    bool exits[DIRECTOR_EXITS],ai_exits[DIRECTOR_EXITS],view_exits[DIRECTOR_EXITS],controls,player_slow,collision_dirty,novel,finished,autosave,widescreen,failed,reload;
     uint16_t notes[DIRECTOR_NOTES],note_count,next_level,objective,camera;
     CameraPath path;
+    float camera_time; // game seconds an attached camera still has while the player keeps control
     float speed,speed_target,speed_remaining;
     float pause_remaining[DIRECTOR_PROPS];
     uint32_t acoustic_revision[128];
@@ -60,6 +61,12 @@ bool director_lethal_contact(unsigned prop);
 void director_tick(float dt);
 void director_camera_tick(float real);
 unsigned director_view_room(void);
+// Which side of an opening can be seen through. Passage closes both sides.
+void director_open_views(void);
+// A level script supplies the picture: always in a cutscene, and for the
+// attached time while the player is still in control.
+bool director_camera_live(void);
+static inline bool director_cut(void){return !director.controls || director_camera_live();}
 void director_pose(unsigned entity,Point *position,Point *forward,Point *up);
 // An attached emitter inherits its nearest physical source mesh.
 bool director_emitter_prop(unsigned entity,unsigned prop);

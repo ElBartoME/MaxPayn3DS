@@ -455,6 +455,11 @@ static void command(const char *line) { // sets t.step when it takes time
 	else if (sscanf(line, "look %63s", a) == 1) { look(a); return; }
 	else if (!strcmp(line, "audio")) { audio(); return; }
 	else if (sscanf(line, "goto %63s", a) == 1) { go_to(a); return; }
+	else if (sscanf(line, "kill %63s", a) == 1) {
+		unsigned id = director_find(a);
+		if (id && id < director.count) director_hit(id, 99999); else say("kill: %s not found", a);
+		return;
+	}
 	else if (!strcmp(line, "where")) { where(); return; }
 	else if (sscanf(line, "%d %63s", &f, a) == 2) t.keys = hwtKeys(a);
 	else { say("hwtest: script line not understood: %s", line); return; }

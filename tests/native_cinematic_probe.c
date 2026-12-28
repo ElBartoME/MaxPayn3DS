@@ -156,6 +156,7 @@ static bool npc_order_contact(unsigned trigger,unsigned actor,const Event *e){
 // Inspect every command table, including scenes entered without locking input.
 // Runtime actor selection still needs the native simulation; the camera and
 // clip resources here are the same ones opened by the game.
+static int timed_cameras(const char *stage);
 static int cast_and_cameras(const char *stage){
     unsigned cues=0,cameras=0,markers=0;
     if(!strcmp(stage,"p3_l2b-3")){
@@ -235,7 +236,60 @@ static int cast_and_cameras(const char *stage){
         }
     }
     printf("CAST_CAMERAS\t%s\t%u\t%u\n",stage,cues,cameras);
-    return 0;
+    return timed_cameras(stage);
+}
+static unsigned named(const char *name){return director_find(name);}
+static bool sees(const char *exit,bool cut){
+    director.controls=!cut;director.camera=DIRECTOR_NONE;director_open_views();
+    unsigned id=named(exit);
+    return id<director.count && director.view_exits[prog.def[id].exit];
+}
+// Cameras attached for a while without taking control away. They must show
+// for that long on the game clock, and then give the picture back.
+static int timed_cameras(const char *stage){
+    unsigned checked=0;
+    for(unsigned i=0;i<prog.h.messages;i++){
+        const Message *m=prog.messages+i;
+        unsigned id=lookup(m->target);float seconds=strtof(director_text(m->args[0]),NULL);
+        if(strcmp(director_text(m->op),"cam_attachtodo") || seconds<=0 || seconds>12)continue;
+        reset();director.controls=true;execute(m,id);
+        if(!director_camera_live() || director_view_room()!=director.state[id].room)return 9;
+        camera_clock(seconds*.9f);if(!director_camera_live())return 9;
+        camera_clock(seconds*.2f);if(director_cut() || director.camera!=DIRECTOR_NONE || director_view_room()!=director.state[0].room)return 9;
+        director.controls=false;execute(m,id);camera_clock(seconds*2);
+        if(!director_camera_live())return 9;
+        checked++;
+    }
+    reset();
+    if(!strcmp(stage,"part1_level1") || !strcmp(stage,"p1_l1-1")){
+        // Killing the guard behind the gate cuts to a close-up of him.
+        unsigned guard=named("::gate::enemy"),lens=named("::gate::cam_01"),live=0;bool slow=false;
+        if(guard>=director.count || lens>=director.count)return 9;
+        director.controls=true;dispatch(guard,EV_DEATH,0);
+        for(unsigned tick=0;tick<120;tick++){
+            director_tick(1/30.f);
+            if(!director.controls)return 9;
+            if(director_camera_live()){live++;if(director.camera!=lens)return 9;slow|=director.speed<.3f;}
+        }
+        if(live<28 || live>32 || !slow || director_cut())return 9;
+    }
+    if(!strcmp(stage,"part1_level2")){
+        // The blinds shut the room's own side. The street camera looks in.
+        unsigned id=named("::finito::exit_to_street");
+        if(id>=director.count)return 9;
+        director.exits[prog.def[id].exit]=director.exits[prog.def[id].pair]=false;
+        if(sees("::finito::exit_to_street",true) || !sees("::street01::exit23895",true) || sees("::street01::exit23895",false))return 9;
+        id=named("::street01::exit_window_up");
+        if(id>=director.count)return 9;
+        director.exits[prog.def[id].exit]=director.exits[prog.def[id].pair]=false;
+        if(sees("::street01::exit_window_up",false) || !sees("::center05::exit24988",false))return 9;
+        // Both sides of this door are named, so neither shows the other room.
+        id=named("::after_porn::exit_to_video");
+        if(id>=director.count)return 9;
+        director.exits[prog.def[id].exit]=director.exits[prog.def[id].pair]=false;
+        if(sees("::after_porn::exit_to_video",true) || sees("::video::exit_to_after_porn",true))return 9;
+    }
+    reset();printf("TIMED_CAMERAS\t%s\t%u\n",stage,checked);return 0;
 }
 static bool begins_movie(const Event *e){
     for(unsigned j=e->first;j<e->first+e->count;j++){

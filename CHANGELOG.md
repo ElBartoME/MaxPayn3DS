@@ -12,6 +12,8 @@
 - Run the opening cutscene of Part I, Chapter 1 in 3D at close to 60 fps instead of 34. Cutscenes no longer draw what the black bars cover, and the textures a room uses most go to video memory.
 - Keep bullets closer to where they are aimed, as in the original games. They were spread too evenly, so more of them missed from about 10 metres on: 37 % of the Beretta rounds at a standing enemy 15 metres away, instead of 14 %.
 - Raise and lower the difficulty in the original games' small steps, by their rules. One good chapter used to jump straight to the hardest level.
+- Show rooms through windows that a level closes from one side only, such as the hotel window at the start of Part I, Chapter 3. They were black.
+- Show the short camera shots that leave Max under control, such as the close-up of the guard behind the gate in Roscoe Street Station. The view used to stay on Max.
 
 ## 0.4.7 — 2026-12-28
 
