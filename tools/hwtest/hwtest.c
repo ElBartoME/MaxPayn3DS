@@ -382,19 +382,7 @@ bool __wrap_movie_play(const char *name) { return t.movies ? __real_movie_play(n
 bool __real_comic_campaign(const char *const *names, unsigned count, FILE *journal);
 bool __wrap_comic_campaign(const char *const *names, unsigned count, FILE *journal) { return t.comics ? __real_comic_campaign(names, count, journal) : true; }
 
-// Maps of the PC version need more than the 9 + 18 MB that also fit an Old 3DS. Where the console has plenty, take more.
 extern u32 __ctru_heap_size, __ctru_linear_heap_size;
-void __real___system_allocateHeaps(void);
-void __wrap___system_allocateHeaps(void) { // before anything else runs: nothing here may allocate
-	s64 limit = 0, used = 0; Handle h = 0; ResourceLimitType type = RESLIMIT_COMMIT;
-	if (R_SUCCEEDED(svcGetResourceLimit(&h, CUR_PROCESS_HANDLE))) {
-		svcGetResourceLimitLimitValues(&limit, h, &type, 1); svcGetResourceLimitCurrentValues(&used, h, &type, 1);
-		svcCloseHandle(h);
-	}
-	if (limit - used >= (80 << 20)) { __ctru_heap_size = 20u << 20; __ctru_linear_heap_size = 36u << 20; }
-	__real___system_allocateHeaps();
-}
-
 static void before_exit(void) { ndspExit(); }
 int __real_main(void);
 int __wrap_main(void) {
