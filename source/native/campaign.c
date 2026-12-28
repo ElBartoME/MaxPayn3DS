@@ -492,6 +492,7 @@ static bool local_cast(const Player *player,const Camera *camera,const Point *su
     campaign_update_moving_rooms();
     float slope=cast_slope(director.state[0].dead?1.f:presentation_value(presentation.fov));
     int8_t views[CAMPAIGN_VIEWS]={0};
+    static CastWindow windows[CAMPAIGN_VIEWS];
     float distance[CAST_SLOTS];const char *names[CAST_SLOTS];unsigned n=0;
     for(unsigned i=1;i<director.count;i++) {
         const EntityDef *def=director.def+i;const EntityState *e=director.state+i;
@@ -514,8 +515,8 @@ static bool local_cast(const Player *player,const Camera *camera,const Point *su
             // Skin its cast only on paths that can actually get a stencil.
             // Bodies straddling a doorway use the parent's stencil instead.
             if(portal && director.controls && !director.state[0].dead){
-                if(!views[portal])views[portal]=campaign_cast_view(portal,camera,slope)?1:-1;
-                if(views[portal]<0 && campaign_body_view(portal,e->position,body.crouched)==portal)continue;
+                if(!views[portal])views[portal]=campaign_cast_view(portal,camera,slope,windows+portal)?1:-1;
+                if((views[portal]<0 || !cast_in_window(windows+portal,depth,side,height)) && campaign_body_view(portal,e->position,body.crouched)==portal)continue;
             }
             float d=dx*dx+dy*dy+dz*dz;unsigned k=0;while(k<n && distance[k]<=d)k++;
             if(k>=CAST_SLOTS)continue;

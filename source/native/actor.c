@@ -34,6 +34,9 @@ typedef struct {
     Clip gait,action;Weapon weapon;uint16_t scripted;bool embedded_weapon;
     Matrix hand,left_hand;
     ActorLight light;
+    // Extent of the skinned vertices, and that of the frame before: the draw
+    // commands are recorded while the other core still works on this one.
+    Point low,high,drawn_low,drawn_high;bool measured,bounded;
 } PoseStamp;
 static u64 next_skin_id;
 typedef struct {
@@ -911,7 +914,7 @@ static inline unsigned channel(float ambient,float diffuse,float shade){
 }
 typedef struct {
     void (*work)(void); // Anything else than a body.
-    const Rig *rig;const Matrix *palette;const ActorLight *light;DrawVertex *buffer;unsigned weapon;bool embedded_weapon;
+    const Rig *rig;const Matrix *palette;const ActorLight *light;DrawVertex *buffer;unsigned weapon;bool embedded_weapon;PoseStamp *stamp;
 } SkinJob;
 static void skin(const SkinJob *job,Point *posed,uint32_t *colors){
     const Rig *r=job->rig;const Matrix *palette=job->palette;const ActorLight *light=job->light;DrawVertex *buffer=job->buffer;
@@ -924,6 +927,7 @@ static void skin(const SkinJob *job,Point *posed,uint32_t *colors){
                             m->row[0][1]*d.x+m->row[1][1]*d.y+m->row[2][1]*d.z,
                             m->row[0][2]*d.x+m->row[1][2]*d.y+m->row[2][2]*d.z};
     }
+    Point low={INFINITY,INFINITY,INFINITY},high={-INFINITY,-INFINITY,-INFINITY};
     // The packed mesh stores the body first and one contiguous range per weapon.
     unsigned body_and_gun[]={0,job->weapon+1};
     for (unsigned range=0;range<1u+job->embedded_weapon;range++) {
@@ -943,6 +947,12 @@ static void skin(const SkinJob *job,Point *posed,uint32_t *colors){
                 }
             }
             posed[i]=sum;
+            if(sum.x<low.x)low.x=sum.x;
+            if(sum.y<low.y)low.y=sum.y;
+            if(sum.z<low.z)low.z=sum.z;
+            if(sum.x>high.x)high.x=sum.x;
+            if(sum.y>high.y)high.y=sum.y;
+            if(sum.z>high.z)high.z=sum.z;
             if(!dynamic_lighting)continue;
             Point n=r->normal[i];float dot=0;
             for(unsigned j=0;j<v->count;j++){
@@ -960,6 +970,12 @@ static void skin(const SkinJob *job,Point *posed,uint32_t *colors){
             if(dynamic_lighting)memcpy(buffer[i].color,colors+point,4);
         }
     }
+    job->stamp->low=low;job->stamp->high=high;job->stamp->measured=true;
+}
+bool actor_bounds(unsigned instance,Point *low,Point *high){
+    if(!instance || instance>active_cast)return false;
+    const PoseStamp *s=&cast_instances[instance-1].stamp;
+    *low=s->drawn_low;*high=s->drawn_high;return s->bounded;
 }
 static void flush_skin(const SkinJob *job){
     GSPGPU_FlushDataCache(job->buffer,job->rig->ends[job->embedded_weapon?job->weapon+1:0].corners*sizeof(DrawVertex));
@@ -1044,6 +1060,11 @@ void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedde
     if (!dynamic_lighting && instance && stamp->tick && stamp->embedded_weapon==embedded_weapon &&
         stamp->gait==a->gait && stamp->action==a->action &&
         stamp->weapon==a->weapon && stamp->scripted==a->scripted && now-stamp->tick<SYSCLOCK_ARM11/32) return;
+    // Within one animation, a body seen a moment ago cannot have moved a limb far.
+    if(!stamp->tick)stamp->measured=false;
+    stamp->bounded=stamp->measured && now-stamp->tick<SYSCLOCK_ARM11/10 && stamp->gait==a->gait &&
+        stamp->action==a->action && stamp->scripted==a->scripted && stamp->weapon==a->weapon;
+    stamp->drawn_low=stamp->low;stamp->drawn_high=stamp->high;
     // The cast list and blend histories can be reordered independently.
     // Match the exact vertex buffer contents to the displayed palette before
     // reusing it. Always advance the animation and transition state first.
@@ -1082,7 +1103,7 @@ void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedde
     DrawVertex *buffer=cast?cast->vertices:r->buffer[slot];
     stamp->hand=palette[r->mesh.socket];
     stamp->left_hand=offhand_socket(palette+arms[1].hand,stamp->hand);
-    SkinJob job={NULL,r,history->displayed,&stamp->light,buffer,a->weapon,embedded_weapon};
+    SkinJob job={NULL,r,history->displayed,&stamp->light,buffer,a->weapon,embedded_weapon,stamp};
     // Alone, the player is skinned at once: actor_center() reads the result.
     if((cast || (!instance && skinner.count)) && queue_skin(&job))return;
     skin(&job,r->posed,r->colors);flush_skin(&job);

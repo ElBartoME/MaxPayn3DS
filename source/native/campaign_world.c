@@ -19,6 +19,7 @@
 
 typedef struct {Point pos;float uv[2],light[2];} Vertex;
 typedef struct {uint16_t base,light;int32_t prop;uint32_t count;} Batch;
+#include "mesh_split.h"
 enum { TEXTURE_INDEX=0x1fff, DEPTH_DECAL=0x2000, BLEND_SOLID_CORE=0x4000, ALPHA_TEST_127=0x8000 };
 enum { CULL_BACK_FACES=0x2000 };
 // Remote traces have no joined scene buffer. Encode the original face and its
@@ -363,10 +364,26 @@ static bool index_mesh(Mesh *m){
     if(ok)move_to_vram(m,used*sizeof(Vertex)+listed*sizeof *list);
     return ok && bind_mesh(m);
 }
-static void draw_mesh_batch(const Mesh *m,unsigned batch,unsigned at){
+static void draw_mesh_batch(const Mesh *m,unsigned batch,unsigned at,unsigned count){
     if(m->starts && (m->starts[batch]&INDEXED))
-        C3D_DrawElements(GPU_TRIANGLES,m->batches[batch].count,C3D_UNSIGNED_SHORT,m->indices+(m->starts[batch]&~INDEXED));
-    else C3D_DrawArrays(GPU_TRIANGLES,at,m->batches[batch].count);
+        C3D_DrawElements(GPU_TRIANGLES,count,C3D_UNSIGNED_SHORT,m->indices+(m->starts[batch]&~INDEXED));
+    else C3D_DrawArrays(GPU_TRIANGLES,at,count);
+}
+static void split_mesh(Mesh *m){
+    MeshSplit s={0};unsigned largest=0;
+    for(unsigned i=0;i<m->count;i++)if(m->batches[i].count>largest)largest=m->batches[i].count;
+    if(largest<=3*SPLIT_TRIANGLES)return;
+    s.scratch=malloc(largest*sizeof(Vertex));bool ok=s.scratch!=NULL;
+    Vertex *v=m->vertices;
+    for(unsigned i=0;ok && i<m->count;v+=m->batches[i++].count){
+        const Batch b=m->batches[i];
+        // Blended surfaces keep their order.
+        bool solid=!(b.light>>14) && !(b.base&BLEND_SOLID_CORE);
+        ok=solid?split_group(&s,b,v,b.count,0):split_add(&s,b,b.count);
+    }
+    free(s.scratch);
+    if(ok){free(m->batches);m->batches=s.list;m->count=s.count;}
+    else free(s.list);
 }
 static bool read_mesh(Mesh *m,unsigned count,unsigned expected) {
     if(count>4096) return false;
@@ -385,6 +402,7 @@ static bool read_mesh(Mesh *m,unsigned count,unsigned expected) {
     if(!m->vertices || !read_data(m->vertices,sizeof(Vertex),m->total) || !bind_mesh(m))return false;
     // The worldsphere follows the camera. Only room geometry needs bounds.
     if(expected==UINT32_MAX)return index_mesh(m);
+    split_mesh(m);count=m->count;
     m->bounds=malloc(count*sizeof(*m->bounds));
     if(!m->bounds)return false;
     unsigned first=0;
@@ -1134,12 +1152,12 @@ static bool cast_opening(const PortalView *parent,unsigned opening,const Camera 
     }
     return cast_intersect(clip,bounds);
 }
-bool campaign_cast_view(unsigned view,const Camera *camera,float slope){
+bool campaign_cast_view(unsigned view,const Camera *camera,float slope,CastWindow *clip){
+    *clip=cast_window(slope);
     if(!view || view>=world.view_count)return true;
     const PortalView *v=world.views+view;
-    CastWindow clip=cast_window(slope);
-    return cast_opening(world.views,v->first,camera,&clip) &&
-           (v->tag<16 || cast_opening(world.views+v->first+1,v->second,camera,&clip));
+    return cast_opening(world.views,v->first,camera,clip) &&
+           (v->tag<16 || cast_opening(world.views+v->first+1,v->second,camera,clip));
 }
 const char *campaign_surface(unsigned face){return campaign_room_surface(world.current,face);}
 const char *campaign_room_surface(unsigned room,unsigned face){
@@ -1516,6 +1534,12 @@ static void view_planes(C3D_FVec planes[4],const C3D_Mtx *view,const ScreenRect 
     planes[2]=FVec4_Subtract(view->r[1],FVec4_Scale(view->r[3],rect->b));
     planes[3]=FVec4_Subtract(FVec4_Scale(view->r[3],rect->t),view->r[1]);
 }
+// Whether this eye can see any of a box through the openings of that view.
+bool campaign_box_visible(unsigned view,const C3D_Mtx *clip,Point low,Point high){
+    C3D_FVec planes[4];
+    view_planes(planes,clip,&eye_rects[world.views[view].tag]);
+    return !outside_view(&(RayBounds){low,high},planes);
+}
 static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mode,const ScreenRect *rect,const PropSet *visitors) {
     if(!(mesh->modes&(1u<<mode)))return;
     C3D_FVec planes[4],moved_planes[4];
@@ -1527,6 +1551,7 @@ static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mod
     int last=-2,alpha=-1;unsigned start=0;bool cull_back=false;
     for(unsigned i=0;i<mesh->count;i++) {
         Batch b=mesh->batches[i];unsigned at=mesh->starts?mesh->starts[i]:start;start+=b.count;
+        const unsigned first_part=i;
         bool solid_core=mode==0 && (b.base&BLEND_SOLID_CORE);
         if(((b.light>>14)!=mode && !solid_core) || (visitors && (b.prop<0 || !set_contains(visitors,b.prop))))continue;
         bool front_only=b.light&CULL_BACK_FACES;
@@ -1573,7 +1598,13 @@ static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mod
             else C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
         }
         native_texture_bind(0,diffuse);native_texture_bind(1,&world.textures[b.light?b.light:1]);
-        draw_mesh_batch(mesh,i,at);
+        // Neighbouring parts of one group go out together.
+        unsigned count=b.count;
+        for(const Batch *own=mesh->batches+i,*next=own+1;mesh->bounds && !solid_core && i+1<mesh->count &&
+            next->base==own->base && next->light==own->light && next->prop==own->prop &&
+            (!mesh->starts || !((mesh->starts[i+1]^mesh->starts[i])&INDEXED)) &&
+            !outside_view(mesh->bounds+i+1,transform<0?planes:moved_planes);next++){count+=next->count;start+=next->count;i++;}
+        draw_mesh_batch(mesh,first_part,at,count);
     }
     if(cull_back)C3D_CullFace(GPU_CULL_NONE);
     if(alpha!=-1)C3D_AlphaTest(true,GPU_GREATER,63);
@@ -1597,7 +1628,7 @@ void campaign_draw_camera_overlay(int loc,const C3D_Mtx *view){
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,&placed);
         unsigned light=b->light&TEXTURE_INDEX;
         native_texture_bind(0,world.textures+(b->base&TEXTURE_INDEX));native_texture_bind(1,world.textures+(light?light:1));
-        draw_mesh_batch(mesh,i,at);
+        draw_mesh_batch(mesh,i,at,b->count);
     }
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
     C3D_AlphaTest(true,GPU_GREATER,63);
@@ -1685,6 +1716,16 @@ static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3
     C3D_StencilTest(true,GPU_EQUAL,tag,0xff,0);C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_KEEP);
     C3D_DepthTest(true,world_compare(),GPU_WRITE_ALL);return true;
 }
+// The stencil rejects a pixel only after its textures were read. Cut to the
+// rectangle around the opening first, which costs nothing.
+static void scissor_to(const ScreenRect *r){
+    const C3D_FrameBuf *fb=C3D_GetFrameBuf();
+    float w=fb->width*.5f,h=fb->height*.5f;
+    float left=floorf((r->l+1)*w)-1,right=ceilf((r->r+1)*w)+1,low=floorf((r->b+1)*h)-1,high=ceilf((r->t+1)*h)+1;
+    left=fminf(fmaxf(left,0),fb->width-1);right=fmaxf(fminf(right,fb->width),left+1);
+    low=fminf(fmaxf(low,0),fb->height-1);high=fmaxf(fminf(high,fb->height),low+1);
+    C3D_SetScissor(GPU_SCISSOR_NORMAL,(u32)left,(u32)low,(u32)right,(u32)high);
+}
 void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *enabled) {
     C3D_StencilTest(false,GPU_ALWAYS,0,255,0);
     C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_KEEP);
@@ -1712,6 +1753,7 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
         eye_views[tag]=true;eye_rects[tag]=first;
         C3D_Mtx parent;Mtx_Multiply(&parent,view,&a->inverse);
         Point next_eye=apply(a->exit.transform,eye);
+        scissor_to(&first);
         StageRoom *next=world.rooms+a->exit.room;draw_room(next,loc,&parent,0,&first);
         for(unsigned j=0;j<next->info.exits;j++){
             const Aperture *b=next->openings+j;
@@ -1720,8 +1762,11 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
             if(!portal_mask(next,b,loc,&parent,next_eye,tag|((j+1)<<4),15,&first,&second))continue;
             unsigned child_tag=tag|((j+1)<<4);eye_views[child_tag]=true;eye_rects[child_tag]=second;
             C3D_Mtx child;Mtx_Multiply(&child,&parent,&b->inverse);
+            scissor_to(&second);
             draw_room(world.rooms+b->exit.room,loc,&child,0,&second);
+            scissor_to(&first);
         }
+        C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
     }
     C3D_StencilTest(false,GPU_ALWAYS,0,0xff,0xff);
 }
