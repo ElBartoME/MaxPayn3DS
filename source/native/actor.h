@@ -59,6 +59,8 @@ float actor_camera_offset(const Animation *anim);
 void actor_draw(const Animation *anim,unsigned instance,bool unarmed,const C3D_Mtx *transform,unsigned portal,bool tint);
 #endif
 Point actor_attachment(const Player *p,const Animation *a,bool hand);
+// Middle of the head as last posed for drawing.
+bool actor_head(unsigned slot,const Player *p,Point *head);
 bool actor_projectile_frame(const Player *p,const Animation *a,const char *name,Point *origin,Point axes[3]);
 bool actor_emitter_frame(unsigned slot,unsigned owner,const char *name,Point *origin,Point *forward,Point *up);
 Point actor_muzzle(const Player *p, const Animation *anim);

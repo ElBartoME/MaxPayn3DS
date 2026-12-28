@@ -731,9 +731,23 @@ static struct {
     bool scripted,known;
     Point eye,forward;
     u64 tick;
-    float nearest,farthest;
+    float nearest,farthest,face;
 } comfort;
 static struct {WorldDepth depth;unsigned shot,width;bool stereo;} submitted;
+// How far away the closest face near the middle of the picture is, or 0.
+static float face_distance(const Player *p,const Enemy *cast,unsigned visible,const Camera *camera,float fov){
+    Point f=camera->forward,u=camera->up,r={f.y*u.z-f.z*u.y,f.z*u.x-f.x*u.z,f.x*u.y-f.y*u.x};
+    float best=0,half=tanf(fov*.5f);
+    for(unsigned i=0;visible>>i;i++){
+        Point h;
+        if(!(visible>>i&1) || !actor_head(i,i?&cast[i-1].body:p,&h))continue;
+        h=(Point){h.x-camera->eye.x,h.y-camera->eye.y,h.z-camera->eye.z};
+        // The front of the face, or the back of the head.
+        float z=h.x*f.x+h.y*f.y+h.z*f.z,x=h.x*r.x+h.y*r.y+h.z*r.z,y=h.x*u.x+h.y*u.y+h.z*u.z,front=z-.11f;
+        if(front>.05f && fabsf(x)<half*z*(400.f/240.f)*.6f+.1f && fabsf(y)<half*z+.1f && (!best || front<best))best=front;
+    }
+    return best;
+}
 static void comfort_measure(void){
     if(!submitted.stereo || !comfort.scripted || submitted.shot!=comfort.shot || !submitted.depth.far_clip)return;
     const uint32_t *pixels=target->frameBuf.depthBuf;
@@ -747,7 +761,7 @@ static void comfort_measure(void){
         z[count++]=fog_distance(d,n,f,submitted.depth.linear_fog!=NULL);
     }
     if(!stereo_range(z,count,&comfort.nearest,&comfort.farthest))return;
-    comfort.goal=stereo_fit(comfort.nearest,comfort.farthest);
+    comfort.goal=stereo_fit(comfort.nearest,comfort.farthest,comfort.face);
     if(!comfort.known){comfort.known=true;comfort.now=(StereoDepth){0,comfort.goal.screen};}
 }
 static StereoDepth comfort_step(const Camera *camera,bool scripted){
@@ -767,8 +781,8 @@ static StereoDepth comfort_step(const Camera *camera,bool scripted){
     comfort.now.screen+=(comfort.goal.screen-comfort.now.screen)*m;
     return comfort.now;
 }
-const StereoDepth *room_stereo_depth(float *nearest,float *farthest){
-    *nearest=comfort.nearest;*farthest=comfort.farthest;return comfort.scripted && comfort.known?&comfort.now:NULL;
+const StereoDepth *room_stereo_depth(float *nearest,float *farthest,float *face){
+    *nearest=comfort.nearest;*farthest=comfort.farthest;*face=comfort.face;return comfort.scripted && comfort.known?&comfort.now:NULL;
 }
 static bool begin_drawing(void){
     u64 section=svcGetSystemTick();
@@ -873,6 +887,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     clip*=lens_scale;
     Mtx_PerspTilt(&monoscopic_projection,fov,400.f/240.f,clip,far_clip,true);
     unsigned first_eye_words=0;
+    comfort.face=mission || director.controls?0:face_distance(p,cast,visible,camera,fov);
     StereoDepth depth=comfort_step(camera,!mission && zoom<=1 && (!director.controls || director.path.path!=DIRECTOR_NONE));
     if (stereo_active) {
         C3D_Mtx lens;
