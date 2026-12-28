@@ -74,6 +74,7 @@ typedef struct {Point pos;float uv[2];uint8_t color[4];} ShadowVertex;
 #include "vertex_pages.h"
 unsigned single_vertex_pages;
 #include "new_lights.h"
+#include "stereo_comfort.h"
 static struct {
     C3D_Tex falloff;
     Point incoming[SHADOW_ACTORS];
@@ -718,13 +719,62 @@ static float cinematic_near_clip(void){
     }
     return clip;
 }
+// Scripted cameras go from across a hall to a hand's width from a telephone.
+// Their depth follows what the picture shows, measured in the depth buffer of
+// the last finished frame. A new shot starts flat and opens up once known.
+static struct {
+    StereoDepth now,goal;
+    unsigned shot,camera,path;
+    bool scripted,known;
+    Point eye,forward;
+    u64 tick;
+    float nearest,farthest;
+} comfort;
+static struct {WorldDepth depth;unsigned shot,width;bool stereo;} submitted;
+static void comfort_measure(void){
+    if(!submitted.stereo || !comfort.scripted || submitted.shot!=comfort.shot || !submitted.depth.far_clip)return;
+    const uint32_t *pixels=target->frameBuf.depthBuf;
+    if(!pixels || target->frameBuf.width!=submitted.width)return;
+    float z[STEREO_SAMPLES],n=submitted.depth.near_clip,f=submitted.depth.far_clip;
+    unsigned count=0;
+    for(unsigned i=0;i<16;i++)for(unsigned j=0;j<10;j++){
+        // The first pixel of a tile of 8 by 8.
+        unsigned x=(2*j+1)*submitted.width/20&~7u,y=(2*i+1)*400/32&~7u;
+        float d=(pixels[y*submitted.width+x*8]&0xffffff)/16777215.f;
+        z[count++]=fog_distance(d,n,f,submitted.depth.linear_fog!=NULL);
+    }
+    if(!stereo_range(z,count,&comfort.nearest,&comfort.farthest))return;
+    comfort.goal=stereo_fit(comfort.nearest,comfort.farthest);
+    if(!comfort.known){comfort.known=true;comfort.now=(StereoDepth){0,comfort.goal.screen};}
+}
+static StereoDepth comfort_step(const Camera *camera,bool scripted){
+    u64 tick=svcGetSystemTick();
+    float dt=fminf(.1f,(float)(tick-comfort.tick)/SYSCLOCK_ARM11);comfort.tick=tick;
+    if(!scripted){comfort.scripted=false;return (StereoDepth){1,STEREO_SCREEN};}
+    Point e=camera->eye,o=comfort.eye,a=camera->forward,b=comfort.forward;
+    bool cut=!comfort.scripted || comfort.camera!=director.camera || comfort.path!=director.path.path ||
+        hypotf(hypotf(e.x-o.x,e.y-o.y),e.z-o.z)>.75f || a.x*b.x+a.y*b.y+a.z*b.z<.9f;
+    comfort.eye=e;comfort.forward=a;comfort.camera=director.camera;comfort.path=director.path.path;
+    comfort.scripted=true;
+    if(cut){comfort.shot++;comfort.known=false;}
+    if(!comfort.known)return (StereoDepth){0,STEREO_SCREEN};
+    // Close in quickly when something comes near, open up slowly.
+    float k=1-expf(-dt*(comfort.goal.eyes<comfort.now.eyes?12.f:5.f)),m=1-expf(-dt*8);
+    comfort.now.eyes+=(comfort.goal.eyes-comfort.now.eyes)*k;
+    comfort.now.screen+=(comfort.goal.screen-comfort.now.screen)*m;
+    return comfort.now;
+}
+const StereoDepth *room_stereo_depth(float *nearest,float *farthest){
+    *nearest=comfort.nearest;*farthest=comfort.farthest;return comfort.scripted && comfort.known?&comfort.now:NULL;
+}
 static bool begin_drawing(void){
     u64 section=svcGetSystemTick();
     async_log_watch("gpu-queue");
     if(!C3D_FrameBegin(0)){async_log_watch(NULL);return false;}
     recorder.base=gpuCmdBuf;recorder.size=gpuCmdBufSize;
     particles_gpu_time(stereo_active,C3D_GetDrawingTime());
-    draw_timing.wait+=svcGetSystemTick()-section;return true;
+    draw_timing.wait+=svcGetSystemTick()-section;
+    comfort_measure();return true;
 }
 static void (*meanwhile)(void);
 void room_meanwhile(void (*work)(void)){meanwhile=work;}
@@ -817,6 +867,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     clip*=lens_scale;
     Mtx_PerspTilt(&monoscopic_projection,fov,400.f/240.f,clip,far_clip,true);
     unsigned first_eye_words=0;
+    StereoDepth depth=comfort_step(camera,!mission && zoom<=1 && (!director.controls || director.path.path!=DIRECTOR_NONE));
     if (stereo_active) {
         C3D_Mtx lens;
         for (int side=0;side<2;side++) {
@@ -825,8 +876,8 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
                 first_eye_words=gpuCmdBufOffset;
                 C3D_FrameSplit(GX_CMDLIST_FLUSH);
             }
-            float iod=(side?1.f:-1.f)*.064f*slider*lens_scale/zoom;
-            Mtx_PerspStereoTilt(&lens,fov,400.f/240.f,clip,far_clip,iod,zoom>1?SCOPE_FOCUS:STEREO_FOCUS,true);
+            float iod=(side?1.f:-1.f)*.064f*slider*lens_scale*depth.eyes/zoom;
+            Mtx_PerspStereoTilt(&lens,fov,400.f/240.f,clip,far_clip,iod,zoom>1?SCOPE_FOCUS:1/depth.screen,true);
             draw_eye(side?right_target:target,&lens,&view,clip,p,anim,mission,cast,unarmed,visible,fx);
             if(record)record_eye(side);
         }
@@ -855,6 +906,8 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     u64 ready=svcGetSystemTick();draw_timing.wait+=ready-section;section=ready;
     async_log_watch("gpu-submit");
     C3D_FrameEnd(GX_CMDLIST_FLUSH);
+    submitted.depth=world_depth;submitted.shot=comfort.shot;
+    submitted.width=target->frameBuf.width;submitted.stereo=stereo_active;
     draw_timing.finish=svcGetSystemTick()-section;
     async_log_watch(NULL);
 }

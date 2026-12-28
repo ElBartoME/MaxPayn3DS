@@ -1,0 +1,40 @@
+#ifndef MP_STEREO_COMFORT_H
+#define MP_STEREO_COMFORT_H
+#include <math.h>
+#include <stdbool.h>
+#include <stdlib.h>
+
+// The two images of a point at distance z are apart by
+// STEREO_PIXELS * eyes * (screen - 1/z) pixels of the 400 pixel wide screen,
+// where screen is one over the distance that appears on the screen itself.
+// Negative values stand out of the screen. (0.064 m between the eyes; Citro3D
+// scales that with the lens, so the angle of view plays no part.)
+#define STEREO_PIXELS 12.8f
+#define STEREO_SCREEN (1.f/3)
+// What eyes merge without strain, a little more than what play itself shows.
+#define STEREO_OUT 5.f
+#define STEREO_IN 4.5f
+#define STEREO_SAMPLES 160
+typedef struct {float eyes,screen;} StereoDepth;
+static inline float stereo_pixels(StereoDepth s,float z){return STEREO_PIXELS*s.eyes*(s.screen-1/z);}
+// Leaves a shot that fits as it is. Otherwise moves the screen towards what
+// is close, and the eyes together only as far as the shot's depth needs it.
+static inline StereoDepth stereo_fit(float nearest,float farthest){
+    float a=1/fmaxf(.02f,nearest),b=1/fmaxf(fmaxf(.02f,nearest),farthest);
+    StereoDepth s={1,STEREO_SCREEN};
+    if((a-b)*STEREO_PIXELS>STEREO_OUT+STEREO_IN)s.eyes=(STEREO_OUT+STEREO_IN)/((a-b)*STEREO_PIXELS);
+    float k=STEREO_PIXELS*s.eyes;
+    s.screen=fminf(b+STEREO_IN/k,fmaxf(a-STEREO_OUT/k,s.screen));
+    return s;
+}
+static int stereo_nearer(const void *a,const void *b){
+    float x=*(const float *)a,y=*(const float *)b;return (x>y)-(x<y);
+}
+// The nearest and farthest things worth focusing on: a few samples at either
+// end may be a sliver at the edge of the picture.
+static inline bool stereo_range(float *z,unsigned n,float *nearest,float *farthest){
+    if(n<20)return false;
+    qsort(z,n,sizeof *z,stereo_nearer);
+    *nearest=z[n/50];*farthest=z[n-1-n/50];return true;
+}
+#endif
