@@ -67,7 +67,7 @@ typedef struct GuestMesh {
     struct GuestMesh *next;
 } GuestMesh;
 // "matrix" and "mask" are those the joined faces were last built with.
-typedef struct {const Solid *solid;unsigned owner,first;float placement[12],matrix[12];uint16_t mask;bool built;} GuestSolid;
+typedef struct {const Solid *solid;unsigned owner,first;float placement[12],matrix[12];uint16_t mask;bool built;unsigned shifts;} GuestSolid;
 typedef struct {Point position;float radius;Point rgb;} MapLight;
 typedef struct {unsigned room;Point position,axis,rgb;float radius,inner_cos,outer_cos;} ConeLight;
 typedef struct {
@@ -1303,6 +1303,17 @@ static void affine(float out[12],const C3D_Mtx *m){
         out[i]=m->r[i].x;out[3+i]=m->r[i].y;out[6+i]=m->r[i].z;out[9+i]=m->r[i].w;
     }
 }
+static bool same_turn(const float *a,const float *b){
+    for(unsigned i=0;i<9;i++)if(fabsf(a[i]-b[i])>1e-7f)return false;
+    return true;
+}
+static void shift_faces(Triangle *t,unsigned count,Point d){
+    for(;count--;t++){
+        t->a.x+=d.x;t->a.y+=d.y;t->a.z+=d.z;
+        t->b.x+=d.x;t->b.y+=d.y;t->b.z+=d.z;
+        t->c.x+=d.x;t->c.y+=d.y;t->c.z+=d.z;
+    }
+}
 // A train can pass for minutes. Copy and place again only what has changed since
 // the last call: the room's own faces rarely do, and waiting carriages don't.
 static bool join_guest_collision(FaceChange own){
@@ -1350,6 +1361,7 @@ static bool join_guest_collision(FaceChange own){
     if(own.first<own.end)memcpy(world.joined+own.first,world.collision+own.first,(own.end-own.first)*sizeof(Triangle));
     if(own.masks)memcpy(world.joined_masks,r->masks_live,r->faces);
     unsigned full_blocks=r->faces/16,first=UINT32_MAX,end=0;
+    enum {EDGES=2*CAMPAIGN_PROPS};static uint32_t edge[EDGES];unsigned edges=0;bool shifted=false;
     if(own.first<own.end){
         unsigned block=own.first/16;
         if(block<full_blocks)memcpy(world.joined_blocks+block,r->live_blocks+block,(full_blocks-block)*sizeof(SceneBounds));
@@ -1364,7 +1376,22 @@ static bool join_guest_collision(FaceChange own){
         bool level=fabsf(m[1])+fabsf(m[3])+fabsf(m[5])+fabsf(m[7])+fabsf(m[4]-1)<.0001f;
         unsigned mask=prop_channels(p),state=mask|(p->moved?0x8000:0);
         if(g->built && g->mask==state && !memcmp(g->matrix,m,sizeof m))continue;
-        g->built=true;g->mask=state;memcpy(g->matrix,m,sizeof m);
+        // A train that only rolls on: move its placed faces and boxes along.
+        // Now and then they are placed anew, so that rounding cannot add up.
+        if(g->built && g->mask==state && g->shifts<64 && same_turn(g->matrix,m)){
+            Point d={m[9]-g->matrix[9],m[10]-g->matrix[10],m[11]-g->matrix[11]};
+            shift_faces(world.joined+g->first,s->count,d);
+            unsigned last=g->first+s->count,from=(g->first+15)/16,to=last/16;
+            for(unsigned k=from;k<to;k++){
+                SceneBounds *b=world.joined_blocks+k;
+                b->low.x+=d.x;b->low.y+=d.y;b->low.z+=d.z;b->high.x+=d.x;b->high.y+=d.y;b->high.z+=d.z;
+            }
+            // Blocks shared with a neighbour.
+            if(g->first%16 && edges<EDGES)edge[edges++]=g->first;
+            if(last%16 && edges<EDGES)edge[edges++]=last-1;
+            g->shifts++;memcpy(g->matrix,m,sizeof m);shifted=true;continue;
+        }
+        g->built=true;g->shifts=0;g->mask=state;memcpy(g->matrix,m,sizeof m);
         if(g->first<first)first=g->first;
         if(g->first+s->count>end)end=g->first+s->count;
         for(unsigned j=0;j<s->count;j++){
@@ -1382,6 +1409,8 @@ static bool join_guest_collision(FaceChange own){
     }
     scene_bind(world.joined,total,world.joined_masks,world.joined_blocks);
     if(first<end)scene_refit(first,end-first);
+    for(unsigned i=0;i<edges;i++)scene_refit(edge[i],1);
+    if(shifted)scene_moved();
     return true;
 }
 static void set_membership(PropSet *set,unsigned id,bool present){
