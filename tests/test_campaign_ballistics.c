@@ -259,6 +259,34 @@ static void retail_pickup(const char *type,const char *air_mesh,const char *item
     assert(!strcmp(combat_mesh(p,&pickup),item) && pickup && combat_drop_grant(p,true));
     wall_x=0;ground=false;
 }
+static Point laid(const CorpseTilt *t,Point p){
+    float m[3][4];corpse_tilt_rows(t,m);
+    return (Point){m[0][0]*p.x+m[0][1]*p.y+m[0][2]*p.z+m[0][3],m[1][0]*p.x+m[1][1]*p.y+m[1][2]*p.z+m[1][3],
+                   m[2][0]*p.x+m[2][1]*p.y+m[2][2]*p.z+m[2][3]};
+}
+static void bodies_on_stairs(void){
+    for(unsigned turn=0;turn<16;turn++)for(unsigned way=0;way<4;way++){
+        // A body in any direction on real steps: 20 cm high, 30 cm deep.
+        float x=sinf(turn*.392699f),z=cosf(turn*.392699f),sx=way*.4f;
+        Point ground[18],flat[18];unsigned n=0;
+        for(unsigned i=0;i<6;i++)for(unsigned k=0;k<3;k++){
+            float along=-.4f+i*.32f,side=(k-1.f)*.22f;
+            Point p={x*along+z*side,0,z*along-x*side};flat[n]=p;
+            p.y=.2f*floorf((p.x+sx)/.3f);ground[n++]=p;
+        }
+        Point neck={x*.9f,.12f,z*.9f};
+        CorpseTilt t=corpse_tilt(neck,ground,n);assert(t.on);
+        float deepest=0,gap=1;
+        for(unsigned i=0;i<n;i++){
+            float across=(ground[i].x-t.x)*t.way_x+(ground[i].z-t.z)*t.way_z,floor=t.lift+across*tanf(t.angle);
+            deepest=fmaxf(deepest,ground[i].y-floor);gap=fminf(gap,floor-ground[i].y);
+        }
+        assert(deepest<.01f && gap<.01f && t.angle>.3f && t.angle<.75f); // rests on an edge, follows the 34 degrees
+        Point a=laid(&t,flat[0]),b=laid(&t,flat[17]);
+        assert(fabsf(hypotf(hypotf(a.x-b.x,a.z-b.z),a.y-b.y)-hypotf(flat[0].x-flat[17].x,flat[0].z-flat[17].z))<.001f); // turned, not stretched
+        assert(!corpse_tilt(neck,flat,n).on && !corpse_tilt((Point){0,1.45f,.05f},ground,n).on && !corpse_tilt(neck,ground,3).on);
+    }
+}
 static void death_curves(void){
     // Any frame rate adds up to the same distance, away from the way the body faces.
     for(unsigned hz=20;hz<=60;hz+=20){
@@ -308,7 +336,7 @@ static void death_causes(void){
     ground=blast_passable=false;
 }
 int main(int argc,char **argv){
-    death_curves();
+    death_curves();bodies_on_stairs();
     // Retail heavy impact fragments use gravity 2 and an initial upward drift
     // of 3.5. They must turn downward within their visible lifetime; smoke's
     // negative gravity remains buoyant. Previously gravity was 9.81x too weak.

@@ -638,6 +638,7 @@ typedef struct {
     const char *weapon_effect[2]; // Runtime only; beyond the compatible save prefix.
     bool dodge_queued,corpse_checked;
     uint8_t death; // The death that gait[FALL] was chosen for.
+    CorpseTilt tilt;Player tilted;bool tilt_done;
 
 } MotionStyle;
 static MotionStyle *styles;
@@ -1390,6 +1391,50 @@ static void pause_frame(float dt,void *context){
         aiming_motion(k+1,actor_ids[k],&actors[actor_ids[k]].body,NULL);
     }
     room_render_campaign(pause->player,pause->animation,view,pause->effects,cast,count,inventory.equipped<0,dt<0?pause->zoom:1);
+}
+// Follows the floor from the feet of the body to a point below it. Going there
+// step by step finds steps above the feet without looking through a ceiling,
+// and stops at a drop or at furniture that no stair is as high as.
+static bool lying_ground(unsigned room,const Player *body,Point at,float *height){
+    float c=cosf(body->yaw),s=sinf(body->yaw),length=hypotf(at.x,at.z);
+    unsigned steps=1+(unsigned)(length/.28f);
+    float ground=body->position.y;
+    for(unsigned i=1;i<=steps;i++){
+        float x=at.x*i/steps,z=at.z*i/steps;Hit hit;int prop;
+        Point from={body->position.x+c*x+s*z,ground+.34f,body->position.z-s*x+c*z};
+        if(!campaign_support_trace(room,from,.8f,&hit,&prop))return false;
+        ground=hit.point.y;
+    }
+    *height=ground-body->position.y;return true;
+}
+static void tilt_corpse(unsigned id,const Player *body,const Animation *a){
+    const EntityState *e=director.state+id;MotionStyle *s=styles+id;
+    if(!e->dead || e->custom_pose || !s->ready || a->gait!=FALL || visuals[id].jump.airborne){s->tilt=(CorpseTilt){0};s->tilt_done=false;return;}
+    if(s->tilt_done && !memcmp(&s->tilted.position,&body->position,sizeof(Point)) && s->tilted.yaw==body->yaw)return;
+    const Player origin={0};Point neck,left,right,axes[3];
+    CorpseTilt t={0};
+    if(actor_projectile_frame(&origin,a,"neck",&neck,axes) && actor_projectile_frame(&origin,a,"foot-l",&left,axes) &&
+       actor_projectile_frame(&origin,a,"foot-r",&right,axes)){
+        Point feet={(left.x+right.x)*.5f,0,(left.z+right.z)*.5f},ground[CORPSE_ALONG*CORPSE_ACROSS];
+        float x=neck.x-feet.x,z=neck.z-feet.z,length=hypotf(x,z);unsigned count=0;
+        // From the toes to the top of the head, as wide as the shoulders.
+        if(length>.3f && neck.y<1.1f)for(unsigned i=0;i<CORPSE_ALONG;i++)for(unsigned k=0;k<CORPSE_ACROSS;k++){
+            float along=-.08f+(length+.3f)/length*i/(CORPSE_ALONG-1),side=(k-1.f)*.22f/length;
+            Point at={feet.x+x*along+z*side,0,feet.z+z*along-x*side};
+            if(lying_ground(e->room,body,at,&at.y))ground[count++]=at;
+        }
+        t=corpse_tilt(neck,ground,count);
+    }
+    s->tilt=t;s->tilted=*body;
+    s->tilt_done=a->gait_time>pose_bank_duration(s->gait[FALL])+.1f;
+}
+void campaign_lay_down(unsigned slot,C3D_Mtx *model){
+    const CorpseTilt *t=&styles[slot?actor_ids[slot-1]:0].tilt;
+    if(!t->on)return;
+    float m[3][4];corpse_tilt_rows(t,m);
+    C3D_Mtx turn;Mtx_Identity(&turn);
+    for(unsigned i=0;i<3;i++)turn.r[i]=FVec4_New(m[i][0],m[i][1],m[i][2],m[i][3]);
+    Mtx_Multiply(model,model,&turn);
 }
 Point campaign_actor_feet(unsigned slot){return director.state[slot?actor_ids[slot-1]:0].position;}
 bool campaign_actor_grounded_room(unsigned slot){
@@ -2954,7 +2999,9 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             actor_motion(k+1,s->render_gait,s->render_time,s->render_action,s->render_overlay,s->whole,s->gun<0,pose_bank_two_handed_bones(s->gun<0?"empty":guns[s->gun].id),s->exchange_weight,dt);
             actor_set_timeline(k+1,&s->timeline);
         aiming_motion(k+1,actor_ids[k],&actors[actor_ids[k]].body,NULL);
+            tilt_corpse(actor_ids[k],&actors[actor_ids[k]].body,&render[k].animation);
         }
+        tilt_corpse(0,&p,&anim);
         bool ready=gun>=0 && gun==styles[0].gun && !styles[0].holstering && !styles[0].drawing;
         bool can_act=player_input && director.controls && !death_view && !player->dead;
         bool trigger=ready && can_act && (anim.action==IDLE || anim.action==FIRE) &&
