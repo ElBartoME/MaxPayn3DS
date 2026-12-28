@@ -25,6 +25,9 @@ unsigned campaign_upgrade_graphics(void);
 void campaign_close(void);
 bool campaign_enter(unsigned room);
 unsigned campaign_start(Player *player);
+// Pushes a dying body along the floor. Shortens the step at obstacles, returns
+// its length, and sets the jump airborne when the floor ends.
+float campaign_slide_body(unsigned room,Player *body,Jump *jump,Point *step);
 const char *campaign_room_name(void);
 unsigned campaign_room_id(void);
 bool campaign_body_contact(unsigned prop);

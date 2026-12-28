@@ -1890,6 +1890,30 @@ bool campaign_support_trace(unsigned room,Point from,float length,Hit *hit,int *
 bool campaign_ray_wall(unsigned room,Point start,Point dir,float limit,Hit *hit,int *prop){
     return ray_geometry(room,start,dir,limit,SCENE_BODY,hit,prop);
 }
+float campaign_slide_body(unsigned room,Player *body,Jump *jump,Point *step){
+    // A lying body reaches well past its feet. Stop it before a wall instead
+    // of pushing the upper half through. It may come closer to low furniture.
+    const float height[]={.35f,1.f},reach[]={.5f,1.2f};
+    float distance=hypotf(step->x,step->z);
+    if(distance<.00001f)return 0;
+    Point way={step->x/distance,0,step->z/distance};
+    for(unsigned i=0;i<2;i++){
+        Point from=body->position;from.y+=height[i];
+        Hit hit;int prop;
+        if(campaign_ray_wall(room,from,way,reach[i]+distance,&hit,&prop))distance=fminf(distance,hit.distance-reach[i]);
+        if(distance<=0)return 0;
+    }
+    *step=(Point){way.x*distance,0,way.z*distance};
+    if(room==world.current)scene_move_npc_grounded(body,jump,step->x,step->z);
+    else{
+        body->position.x+=step->x;body->position.z+=step->z;
+        Point from=body->position;from.y+=.3f;
+        Hit floor;int prop;
+        if(campaign_support_trace(room,from,.3f+SCENE_STEP_DOWN,&floor,&prop))body->position.y=floor.point.y;
+        else *jump=(Jump){.airborne=true};
+    }
+    return distance;
+}
 // Portals can remain enabled while an animated door still fills the opening.
 // Probe a short segment on each side in that room's own coordinate system.
 static bool door_panel(unsigned room,Point at,Point inward){
