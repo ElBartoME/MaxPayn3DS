@@ -571,8 +571,11 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
     sky.r[0].w=sky.r[1].w=sky.r[2].w=0;
     C3D_Mtx sky_clip;
     Mtx_Multiply(&sky_clip,projection_eye,&sky);
-    if (!mission) campaign_draw(projection_location,&combined,&sky_clip,director.exits);
-    else {
+    if (!mission) {
+        // Everything of this eye stays between the bars, until they are drawn at its end.
+        campaign_set_bars(presentation_bar_pixels()/240.f,screen->frameBuf.width);
+        campaign_draw(projection_location,&combined,&sky_clip,director.exits);
+    } else {
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_location,&sky_clip);
         C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
         for (unsigned i=0;i<sky_end;i++) draw_batch(i);
@@ -777,7 +780,8 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     float slider=osGet3DSliderState();
     // Recording ahead needs a settled stereo mode, since changing it touches
     // the targets, and a last frame that filled at most half of its half.
-    bool record=ahead && recorder.base && slider>0 && stereo_active && right_target && gfxIs3D() &&
+    bool place=!mission && campaign_textures_due();
+    bool record=ahead && !place && recorder.base && slider>0 && stereo_active && right_target && gfxIs3D() &&
         gfxGetScreenFormat(GFX_TOP)==GSP_BGR8_OES && target->frameBuf.width==240 && last_words<recorder.size/4;
     if(ahead && !record && !begin_drawing()){actor_finish();return;}
     section=svcGetSystemTick();
@@ -797,6 +801,8 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
             GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
         else stereo_failed=true;
     }
+    // Room for the second eye, in case the slider goes up later.
+    if(place)campaign_place_textures(right_target?16u<<10:800u<<10);
     stereo_active=right_target && slider>0;
     select_samples(stereo_active);
     native_texture_blend_mips(!stereo_active);

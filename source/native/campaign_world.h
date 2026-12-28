@@ -2,6 +2,7 @@
 #define MP_CAMPAIGN_WORLD_H
 #include "scene.h"
 #include "world_depth.h"
+#include <stddef.h>
 #ifdef __3DS__
 #include <citro3d.h>
 #else
@@ -20,6 +21,9 @@ typedef struct {
     bool moved;
 } CampaignProp;
 extern CampaignProp campaign_props[CAMPAIGN_PROPS];
+void campaign_set_bars(float part,unsigned width);
+bool campaign_textures_due(void);
+void campaign_place_textures(size_t keep);
 void campaign_training_light(RoomId id);
 bool campaign_open(const char *stage,bool actor_lights);
 unsigned campaign_upgrade_graphics(void);
