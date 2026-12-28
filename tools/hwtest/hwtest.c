@@ -40,7 +40,7 @@ static struct {
 	bool linked, drew;
 	u64 last;
 	// "mark" ... "report"
-	unsigned frames, over17, over34, over51;
+	unsigned frames, over17, over34, over51, gpu_late, cpu_late; // late: more than one screen refresh (16.7 ms) by itself
 	Sum ms, gpu, busy, skin, effects, commands, read, still; // read / still: skinning in frames with / without animation reads from the SD card
 	unsigned read_frames, reads, slow_logged;
 	u64 last_reads;
@@ -133,7 +133,7 @@ static void measure(void) { // once per loop pass that drew a frame
 	if (!frame) return;
 	hwtMetric("gpu_ms", gpu); hwtMetric("cpu_ms", frame - wait); hwtMetric("skin_ms", d.skin * ms);
 	hwtMetric("effects_ms", d.effects * ms); hwtMetric("commands_ms", d.commands * ms); hwtMetric("wait_ms", wait);
-	t.frames++; t.over17 += frame > 17.5; t.over34 += frame > 34.; t.over51 += frame > 51.;
+	t.frames++; t.over17 += frame > 17.5; t.over34 += frame > 34.; t.over51 += frame > 51.; t.gpu_late += gpu > 16.6; t.cpu_late += frame - wait > 16.6;
 	if (reads) { t.read_frames++; t.reads += reads; add(&t.read, d.skin * ms); } else add(&t.still, d.skin * ms);
 	if (frame > 34. && t.slow_logged < 12) {
 		t.slow_logged++;
@@ -143,7 +143,7 @@ static void measure(void) { // once per loop pass that drew a frame
 	add(&t.ms, frame); add(&t.gpu, gpu); add(&t.busy, frame - wait); add(&t.skin, d.skin * ms); add(&t.effects, d.effects * ms); add(&t.commands, d.commands * ms);
 }
 static void mark(void) {
-	t.frames = t.over17 = t.over34 = t.over51 = t.read_frames = t.reads = t.slow_logged = 0;
+	t.gpu_late = t.cpu_late = t.frames = t.over17 = t.over34 = t.over51 = t.read_frames = t.reads = t.slow_logged = 0;
 	t.ms = t.gpu = t.busy = t.skin = t.effects = t.commands = t.read = t.still = (Sum){0};
 }
 static void report(const char *label) {
@@ -151,8 +151,8 @@ static void report(const char *label) {
 	say("REPORT %s stage=%s room=%u frames=%u fps=%.1f ms=%.2f/%.1f over17=%u over34=%u over51=%u gpu=%.2f/%.1f cpu=%.2f/%.1f", label, t.now,
 	    playing() ? campaign_room_id() : 0, t.frames, t.ms.sum ? 1000. * n / t.ms.sum : 0, t.ms.sum / n, t.ms.worst, t.over17, t.over34, t.over51,
 	    t.gpu.sum / n, t.gpu.worst, t.busy.sum / n, t.busy.worst);
-	say("REPORT %s skin=%.2f/%.1f effects=%.2f/%.1f commands=%.2f/%.1f linear_kb=%lu vram_kb=%lu", label, t.skin.sum / n, t.skin.worst,
-	    t.effects.sum / n, t.effects.worst, t.commands.sum / n, t.commands.worst, (unsigned long)(linearSpaceFree() >> 10), (unsigned long)(vramSpaceFree() >> 10));
+	say("REPORT %s skin=%.2f/%.1f effects=%.2f/%.1f commands=%.2f/%.1f linear_kb=%lu vram_kb=%lu gpu_late=%u cpu_late=%u", label, t.skin.sum / n, t.skin.worst,
+	    t.effects.sum / n, t.effects.worst, t.commands.sum / n, t.commands.worst, (unsigned long)(linearSpaceFree() >> 10), (unsigned long)(vramSpaceFree() >> 10), t.gpu_late, t.cpu_late);
 }
 static void report_reads(const char *label) {
 	const unsigned still = t.frames - t.read_frames;
