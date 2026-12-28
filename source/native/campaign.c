@@ -1951,12 +1951,15 @@ static void simulate_actors(Player *p,float dt) {
             if(visible || directed){
                 const float radians=.01745329252f;
                 float delta=remainderf(atan2f(forward.x,forward.z)-previous_yaw,6.2831853f);
-                float step=rules?npc_yaw_step(delta,rules->aim_cone*radians,rules->turn_speed*radians,rules->aim_speed*radians,dt)
+                // The slow last degrees give Max a chance to move away. One
+                // character executing another has to hit with the first round.
+                float step=rules?npc_yaw_step(delta,rules->aim_cone*radians,rules->turn_speed*radians,
+                                              (scripted_pair?rules->turn_speed:rules->aim_speed)*radians,dt)
                                 :fmaxf(-6.f*dt,fminf(6.f*dt,delta));
                 actor->body.yaw=st->yaw=previous_yaw+step;
                 float pitch=atan2f(forward.y,hypotf(forward.x,forward.z));
                 actor->body.pitch=npc_aim_pitch(actor->body.pitch,pitch,rules?rules->pitch_speed:30.f,dt);
-                float cone=rules?rules->shooting_cone*radians:1.f;
+                float cone=rules?(scripted_pair?fminf(2,rules->shooting_cone):rules->shooting_cone)*radians:1.f;
                 aligned=fabsf(delta-step)<=cone && fabsf(pitch-actor->body.pitch)<=cone;
             }
             if(visible && !actor->sees)actor->attack=fmaxf(actor->attack,rules?rules->reaction_time:0.f);

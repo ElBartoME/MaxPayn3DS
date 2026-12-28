@@ -21,6 +21,8 @@
 - Show pickups in closed cabinets. They appeared only once the door was open.
 - Turn a graphic novel page before the cutscene after it speaks the same last line again.
 - Pause the voices of a level while a graphic novel is open.
+- Play voices and explosions to the end. Rats, footsteps and falling debris pushed them out, such as the distant bomb and Max's line after it in Part I, Chapter 2.
+- Let a character who executes another in a scene hit with the first round. In Part I, Chapter 2 the first shot went past the victim, who died five seconds later.
 
 ## 0.4.7 — 2026-12-28
 
