@@ -304,6 +304,8 @@ static void close_rig(Rig *r) {
     free(r->skin);free(r->posed);free(r->normal);free(r->colors);free(r->corners);
     memset(r,0,sizeof(*r));
 }
+static void open_skinner(void);
+static void close_skinner(void);
 static bool load_rig(Rig *r,const char *path,bool enemy) {
     FILE *f=fopen(path,"rb");
     if (!f) return false;
@@ -313,7 +315,7 @@ static bool load_rig(Rig *r,const char *path,bool enemy) {
     return ok;
 }
 bool actor_load(bool young,bool actor_lights) {
-    dynamic_lighting=actor_lights;
+    dynamic_lighting=actor_lights;open_skinner();
     FILE *rig=fopen("romfs:/aim.bind","rb");
     if(!rig)return false;
     bool ok=fread(arms,sizeof arms,1,rig)==1;
@@ -473,6 +475,7 @@ bool actor_cast(unsigned count,const char *const *names,const unsigned *entities
 }
 void actor_leave_enemies(void) { close_rig(&enemy_rig); }
 void actor_close(void) {
+    close_skinner();
     memset(face_variant,0,sizeof face_variant);
     memset(pose_blends,0,sizeof pose_blends);
     has_hierarchy=false;exchange_from=0;memset(&outgoing_frames,0,sizeof outgoing_frames);
@@ -899,6 +902,120 @@ static inline unsigned channel(float ambient,float diffuse,float shade){
     float level=.5f*(ambient+diffuse*shade);
     return (unsigned)(level<255.f?level:255.f);
 }
+typedef struct {
+    const Rig *rig;const Matrix *palette;const ActorLight *light;DrawVertex *buffer;unsigned weapon;bool embedded_weapon;
+} SkinJob;
+static void skin(const SkinJob *job,Point *posed,uint32_t *colors){
+    const Rig *r=job->rig;const Matrix *palette=job->palette;const ActorLight *light=job->light;DrawVertex *buffer=job->buffer;
+    Point incoming[MAX_BONES];
+    // A soft transition at grazing angles without lifting unlit surfaces
+    // or changing the colour/strength of the authored key light->
+    if(dynamic_lighting)for(unsigned j=0;j<r->mesh.bones;j++){
+        const Matrix *m=palette+j;Point d=light->direction;
+        incoming[j]=(Point){m->row[0][0]*d.x+m->row[1][0]*d.y+m->row[2][0]*d.z,
+                            m->row[0][1]*d.x+m->row[1][1]*d.y+m->row[2][1]*d.z,
+                            m->row[0][2]*d.x+m->row[1][2]*d.y+m->row[2][2]*d.z};
+    }
+    // The packed mesh stores the body first and one contiguous range per weapon.
+    unsigned body_and_gun[]={0,job->weapon+1};
+    for (unsigned range=0;range<1u+job->embedded_weapon;range++) {
+        unsigned part=body_and_gun[range];
+        unsigned first_point=part?r->ends[part-1].points:0;
+        unsigned first_corner=part?r->ends[part-1].corners:0;
+        for (unsigned i=first_point;i<r->ends[part].points;i++) {
+            const SkinPoint *v=&r->skin[i];
+            Point sum;
+            if(v->count==1)sum=transform(&palette[v->joint[0]],v->rest);
+            else {
+                sum=(Point){0};
+                for (unsigned j=0;j<v->count;j++) {
+                    Point q=transform(&palette[v->joint[j]],v->rest);
+                    float w=v->weight[j];
+                    sum.x+=q.x*w;sum.y+=q.y*w;sum.z+=q.z*w;
+                }
+            }
+            posed[i]=sum;
+            if(!dynamic_lighting)continue;
+            Point n=r->normal[i];float dot=0;
+            for(unsigned j=0;j<v->count;j++){
+                Point d=incoming[v->joint[j]];dot+=v->weight[j]*(n.x*d.x+n.y*d.y+n.z*d.z);
+            }
+            // Keep the same saturation while avoiding libm calls for each skin point.
+            float shade=(dot+.2f)/1.2f;
+            if(shade>-.2f && shade<.2f)shade=1.25f*(shade+.2f)*(shade+.2f);
+            shade=shade>0?(shade<1?shade:1):0;
+            colors[i]=0xff000000 | channel(light->ambient.x,light->diffuse.x,shade) |
+                (channel(light->ambient.y,light->diffuse.y,shade)<<8) | (channel(light->ambient.z,light->diffuse.z,shade)<<16);
+        }
+        for(unsigned i=first_corner;i<r->ends[part].corners;i++){
+            unsigned point=r->corners[i].point;buffer[i].pos=posed[point];
+            if(dynamic_lighting)memcpy(buffer[i].color,colors+point,4);
+        }
+    }
+}
+static void flush_skin(const SkinJob *job){
+    GSPGPU_FlushDataCache(job->buffer,job->rig->ends[job->embedded_weapon?job->weapon+1:0].corners*sizeof(DrawVertex));
+}
+// Skinning is the largest part of a frame with several characters. A New 3DS
+// has a third core for it: this one evaluates the poses and queues the bodies,
+// then both work through the queue until actor_finish() returns.
+static struct {
+    Thread thread;LightLock lock;LightEvent wake,idle;
+    SkinJob jobs[CAST_SLOTS];unsigned count,taken;
+    Point *posed;uint32_t *colors;unsigned points; // The worker's own scratch.
+    unsigned fpscr;bool stop;
+} skinner;
+static const SkinJob *next_skin_job(bool worker){
+    LightLock_Lock(&skinner.lock);
+    const SkinJob *job=skinner.taken<skinner.count?skinner.jobs+skinner.taken++:NULL;
+    if(worker){if(job)LightEvent_Clear(&skinner.idle);else LightEvent_Signal(&skinner.idle);}
+    LightLock_Unlock(&skinner.lock);
+    return job;
+}
+static void skin_worker(void *arg){
+    (void)arg;__builtin_arm_set_fpscr(skinner.fpscr);
+    for(;;){
+        LightEvent_Wait(&skinner.wake);
+        if(skinner.stop)return;
+        for(const SkinJob *job;(job=next_skin_job(true));)skin(job,skinner.posed,skinner.colors);
+    }
+}
+static void close_skinner(void){
+    if(skinner.thread){
+        skinner.stop=true;LightEvent_Signal(&skinner.wake);
+        threadJoin(skinner.thread,UINT64_MAX);threadFree(skinner.thread);
+    }
+    free(skinner.posed);free(skinner.colors);memset(&skinner,0,sizeof skinner);
+}
+static void open_skinner(void){
+    bool enhanced=false;APT_CheckNew3DS(&enhanced);
+    if(!enhanced || skinner.thread)return;
+    LightLock_Init(&skinner.lock);LightEvent_Init(&skinner.wake,RESET_ONESHOT);LightEvent_Init(&skinner.idle,RESET_STICKY);
+    LightEvent_Signal(&skinner.idle);skinner.fpscr=__builtin_arm_get_fpscr();
+    // Without the core, or the right to use it, everything stays on this one.
+    skinner.thread=threadCreate(skin_worker,NULL,8*1024,0x30,2,false);
+}
+static bool queue_skin(const SkinJob *job){
+    if(!skinner.thread || skinner.count==CAST_SLOTS)return false;
+    unsigned points=job->rig->mesh.points;
+    if(skinner.points<points){
+        if(skinner.count)return false; // The worker may be using the scratch.
+        free(skinner.posed);free(skinner.colors);
+        skinner.posed=malloc(points*sizeof *skinner.posed);skinner.colors=malloc(points*sizeof *skinner.colors);
+        skinner.points=skinner.posed && skinner.colors?points:0;
+        if(!skinner.points)return false;
+    }
+    LightLock_Lock(&skinner.lock);skinner.jobs[skinner.count++]=*job;LightLock_Unlock(&skinner.lock);
+    LightEvent_Signal(&skinner.wake);
+    return true;
+}
+void actor_finish(void){
+    if(!skinner.count)return;
+    for(const SkinJob *job;(job=next_skin_job(false));)skin(job,job->rig->posed,job->rig->colors);
+    LightEvent_Wait(&skinner.idle);
+    for(unsigned i=0;i<skinner.count;i++)flush_skin(skinner.jobs+i);
+    LightLock_Lock(&skinner.lock);skinner.count=skinner.taken=0;LightLock_Unlock(&skinner.lock);
+}
 void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedded_weapon,u64 now) {
     Instance *cast=instance && instance<=active_cast?cast_instances+instance-1:NULL;
     Rig *r=cast?cast->rig:instance?&enemy_rig:&max_rig;
@@ -945,52 +1062,9 @@ void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedde
     DrawVertex *buffer=cast?cast->vertices:r->buffer[slot];
     stamp->hand=palette[r->mesh.socket];
     stamp->left_hand=offhand_socket(palette+arms[1].hand,stamp->hand);
-    Point incoming[MAX_BONES];
-    // A soft transition at grazing angles without lifting unlit surfaces
-    // or changing the colour/strength of the authored key light.
-    if(dynamic_lighting)for(unsigned j=0;j<r->mesh.bones;j++){
-        const Matrix *m=palette+j;Point d=light.direction;
-        incoming[j]=(Point){m->row[0][0]*d.x+m->row[1][0]*d.y+m->row[2][0]*d.z,
-                            m->row[0][1]*d.x+m->row[1][1]*d.y+m->row[2][1]*d.z,
-                            m->row[0][2]*d.x+m->row[1][2]*d.y+m->row[2][2]*d.z};
-    }
-    // The packed mesh stores the body first and one contiguous range per weapon.
-    unsigned body_and_gun[]={0,a->weapon+1};
-    for (unsigned range=0;range<1u+embedded_weapon;range++) {
-        unsigned part=body_and_gun[range];
-        unsigned first_point=part?r->ends[part-1].points:0;
-        unsigned first_corner=part?r->ends[part-1].corners:0;
-        for (unsigned i=first_point;i<r->ends[part].points;i++) {
-            const SkinPoint *v=&r->skin[i];
-            Point sum;
-            if(v->count==1)sum=transform(&palette[v->joint[0]],v->rest);
-            else {
-                sum=(Point){0};
-                for (unsigned j=0;j<v->count;j++) {
-                    Point q=transform(&palette[v->joint[j]],v->rest);
-                    float w=v->weight[j];
-                    sum.x+=q.x*w;sum.y+=q.y*w;sum.z+=q.z*w;
-                }
-            }
-            r->posed[i]=sum;
-            if(!dynamic_lighting)continue;
-            Point n=r->normal[i];float dot=0;
-            for(unsigned j=0;j<v->count;j++){
-                Point d=incoming[v->joint[j]];dot+=v->weight[j]*(n.x*d.x+n.y*d.y+n.z*d.z);
-            }
-            // Keep the same saturation while avoiding libm calls for each skin point.
-            float shade=(dot+.2f)/1.2f;
-            if(shade>-.2f && shade<.2f)shade=1.25f*(shade+.2f)*(shade+.2f);
-            shade=shade>0?(shade<1?shade:1):0;
-            r->colors[i]=0xff000000 | channel(light.ambient.x,light.diffuse.x,shade) |
-                (channel(light.ambient.y,light.diffuse.y,shade)<<8) | (channel(light.ambient.z,light.diffuse.z,shade)<<16);
-        }
-        for(unsigned i=first_corner;i<r->ends[part].corners;i++){
-            unsigned point=r->corners[i].point;buffer[i].pos=r->posed[point];
-            if(dynamic_lighting)memcpy(buffer[i].color,r->colors+point,4);
-        }
-    }
-    GSPGPU_FlushDataCache(buffer,r->ends[embedded_weapon?a->weapon+1:0].corners*sizeof(*buffer));
+    SkinJob job={r,history->displayed,&stamp->light,buffer,a->weapon,embedded_weapon};
+    if(cast && queue_skin(&job))return;
+    skin(&job,r->posed,r->colors);flush_skin(&job);
 }
 static bool load_faces(Rig *r,const char *skin,bool grin){
     unsigned group=grin?4:3;
