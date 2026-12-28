@@ -893,6 +893,15 @@ bool actor_emitter_frame(unsigned slot,unsigned owner,const char *name,Point *or
     *up=(Point){frame.row[0][1],frame.row[1][1],frame.row[2][1]};
     return true;
 }
+bool actor_head(unsigned slot,const Player *p,Point *head){
+    int joint=attachment_joint("head");
+    if(slot>CAST_SLOTS || joint<0 || !pose_blends[slot].valid)return false;
+    Matrix frame=bone_compose_frame(pose_blends[slot].displayed+joint,bone_rest+joint);
+    float x=frame.row[0][3]+.08f*frame.row[0][1],y=frame.row[1][3]+.08f*frame.row[1][1],z=frame.row[2][3]+.08f*frame.row[2][1];
+    float c=cosf(p->yaw),s=sinf(p->yaw);
+    *head=(Point){p->position.x+c*x+s*z,p->position.y+y,p->position.z-s*x+c*z};
+    return true;
+}
 Point actor_hand_point(const Player *p,const Animation *a,bool left,Point offset) {
     Pose pose_data=pose(a,p->pitch);
     Matrix gun=animated_bone(&pose_data,max_rig.mesh.socket);

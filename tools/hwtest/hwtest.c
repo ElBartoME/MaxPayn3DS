@@ -227,12 +227,12 @@ static void go_to(const char *name) {
 
 // "depth": how the picture stands before and behind the screen, in pixels of parallax. "shot <camera>": look through it.
 #include "../../source/native/stereo_comfort.h"
-const StereoDepth *room_stereo_depth(float *nearest, float *farthest);
+const StereoDepth *room_stereo_depth(float *nearest, float *farthest, float *face);
 static void depth(void) {
-	float n, f; const StereoDepth *s = room_stereo_depth(&n, &f);
+	float n, f, h; const StereoDepth *s = room_stereo_depth(&n, &f, &h);
 	if (!s) { say("DEPTH play or not known"); return; }
 	const StereoDepth old = {1, STEREO_SCREEN};
-	say("DEPTH camera=%s near=%.2f far=%.1f before=%.1f/%.1f now=%.1f/%.1f eyes=%.2f screen=%.2f", director.camera < director.count ? director_text(director.def[director.camera].name) : "-",
+	say("DEPTH face=%.2f at %.1f camera=%s near=%.2f far=%.1f before=%.1f/%.1f now=%.1f/%.1f eyes=%.2f screen=%.2f", h, h > 0 ? stereo_pixels(*s, h) : 0, director.camera < director.count ? director_text(director.def[director.camera].name) : "-",
 	    n, f, stereo_pixels(old, n), stereo_pixels(old, f), stereo_pixels(*s, n), stereo_pixels(*s, f), s->eyes, 1 / s->screen);
 }
 static void look(const char *name) {
