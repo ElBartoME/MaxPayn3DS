@@ -76,6 +76,17 @@ int main(void){
  int16_t expected[SAMPLES];assert(fread(expected,2,SAMPLES,reference)==SAMPLES);fclose(reference);
  assert(!memcmp(expected,voices[0].samples,sizeof expected));
 
+ // What the level asked for outlives any number of rats and footsteps.
+ bank_clear();
+ bank_sound(0,"projectiles","casehit_generic");const Record *asked=voices[1].clip;assert(asked);
+ for(unsigned i=0;i<4*VOICE_COUNT;i++){
+  const Record *r=records+i%record_count;
+  if(r->flags&1)continue;
+  unsigned slot=effect_slot(importance(r,&(Emitter){0},.1f),true);
+  if(slot)play(slot,r,(Emitter){0},0,.1f,0,0);
+ }
+ assert(voices[1].clip==asked && !effect_slot(.0001f,true));
+
  // A door can expose a running emitter at any sample, including just before
  // the end of its preloaded prefix. Verify both PCM chunks without a reread.
  bank_clear();

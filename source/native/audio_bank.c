@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-enum { FIRST_CHANNEL=4,VOICE_COUNT=8,SAMPLES=2048,BUFFERS=3 };
+enum { FIRST_CHANNEL=4,VOICE_COUNT=12,SAMPLES=2048,BUFFERS=3 };
 typedef struct {char key[80];uint32_t at,bytes;float gain;uint32_t flags;} Record;
 typedef struct {unsigned owner,room;Point position;bool spatial,follow;uint8_t bone;bool carries;} Emitter;
 typedef struct {
@@ -212,10 +212,17 @@ static bool sound_levels(const Emitter *e,float *pan,float *attenuation){
     *pan=(cosf(heading)*dx-sinf(heading)*dz)/fmaxf(1,hypotf(dx,dz));
     *attenuation=1/(1+.13f*distance);return true;
 }
+// The original gives every sound a priority: rats and footsteps 5, voices 50,
+// explosions 100. Here a sound the level asked for comes before whatever
+// happens to be going on around it. A loop may give way, it resumes later.
+static float importance(const Record *r,const Emitter *e,float attenuation){
+    float level=r->gain*attenuation;
+    return r->flags&1?.5f*level:e->carries?8*level:level;
+}
 static void mix(unsigned slot,float pan,float attenuation) {
     Voice *v=voices+slot;
     float gain=v->clip->gain*(slot?ui_settings.volume:ui_settings.music*music_level)*.25f*attenuation;
-    v->strength=v->clip->gain*attenuation;
+    v->strength=importance(v->clip,&v->emitter,attenuation);
     float levels[12]={gain*(1-pan*.65f),gain*(1+pan*.65f)};
     ndspChnSetMix(FIRST_CHANNEL+slot,levels);
 }
@@ -337,16 +344,19 @@ void bank_interlude(const char *name,float level){
     interlude=true;music_level=level;
     play(0,r,(Emitter){0},0,1,left_at[which],0);
 }
+// Returns 0, the music's own voice, when everything playing matters more.
 static unsigned effect_slot(float strength,bool immediate){
-    unsigned quiet=0,oldest=1;
+    unsigned weakest=0;
     for(unsigned i=1;i<VOICE_COUNT;i++){
-        const Voice *v=voices+i;
+        const Voice *v=voices+i,*w=voices+weakest;
         if(!v->clip)return i;
-        if(v->token && (v->clip->flags&1) && (!quiet || v->strength<voices[quiet].strength))quiet=i;
-        if(v->started<voices[oldest].started)oldest=i;
+        // Only a loop can be taken up again, so a waiting sound replaces nothing else.
+        if(!immediate && !(v->token && (v->clip->flags&1)))continue;
+        if(!weakest || v->strength<w->strength || (v->strength==w->strength && v->started<w->started))weakest=i;
     }
-    if(quiet && (immediate || strength>1.2f*voices[quiet].strength))return quiet;
-    return immediate?oldest:0;
+    if(!weakest)return 0;
+    float held=voices[weakest].strength;
+    return immediate?(strength>=held?weakest:0):(strength>1.2f*held?weakest:0);
 }
 // Keep time for inaudible emitters without reading PCM or holding a channel.
 // Opening a door halfway through a line reveals the part currently being spoken.
@@ -365,7 +375,7 @@ static bool update_sound(SceneSound *s,double now,bool immediate){
         mix(s->slot,pan,level);fill(s->slot);
         return voices[s->slot].token==s->token || (r->flags&1);
     }
-    unsigned slot=effect_slot(r->gain*level,immediate && !(r->flags&1));
+    unsigned slot=effect_slot(importance(r,&s->emitter,level),immediate && !(r->flags&1));
     if(slot){
         uint32_t offset=(r->flags&1?frame%samples:frame)*2;
         play(slot,r,s->emitter,pan,level,offset,s->token);s->slot=slot;
@@ -395,11 +405,13 @@ static void effect(Emitter e,const char *group,const char *name,bool force_spati
         if(r->flags&1)for(unsigned i=1;i<VOICE_COUNT;i++){
             if(voices[i].clip && voices[i].emitter.owner==e.owner && !strcmp(voices[i].clip->key,key))return;
         }
-        play(effect_slot(r->gain,true),r,e,0,1,0,0);
+        unsigned slot=effect_slot(importance(r,&e,1),true);
+        if(slot)play(slot,r,e,0,1,0,0);
     }
 }
 void bank_sound(unsigned owner,const char *group,const char *name){
-    effect((Emitter){.owner=owner},group,name,false);
+    // Max's own rapid fire must not push out a line someone is speaking.
+    effect((Emitter){.owner=owner,.carries=strcmp(group,"weapons")!=0},group,name,false);
 }
 void bank_impact_sound(unsigned owner,unsigned room,Point point,const char *key,const char *material){
     if(!ready)return;
