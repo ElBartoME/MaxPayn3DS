@@ -22,6 +22,19 @@
 
 u32 __ctru_heap_size=9u<<20;
 u32 __ctru_linear_heap_size=18u<<20;
+// Maps of the Windows version need more than the sizes that also fit an Old 3DS.
+// Take more where the console has plenty. Linked with --wrap in build_native.py.
+void __real___system_allocateHeaps(void);
+void __wrap___system_allocateHeaps(void);
+void __wrap___system_allocateHeaps(void){ // Runs before everything: must not allocate.
+    s64 limit=0,used=0;Handle h=0;ResourceLimitType type=RESLIMIT_COMMIT;
+    if(R_SUCCEEDED(svcGetResourceLimit(&h,CUR_PROCESS_HANDLE))){
+        svcGetResourceLimitLimitValues(&limit,h,&type,1);svcGetResourceLimitCurrentValues(&used,h,&type,1);
+        svcCloseHandle(h);
+    }
+    if(limit-used>=(80<<20)){__ctru_heap_size=20u<<20;__ctru_linear_heap_size=36u<<20;}
+    __real___system_allocateHeaps();
+}
 
 static FILE *journal;
 static void memory_report(const char *stage,u64 since) {
