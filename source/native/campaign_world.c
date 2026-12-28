@@ -1925,6 +1925,34 @@ unsigned campaign_body_view(unsigned view,Point feet,bool crouched){
     }
     return view;
 }
+// A lying body reaches up to two metres from its feet. Once any part of it is
+// in an opening, the outline of that opening would cut off the rest.
+unsigned campaign_lying_view(unsigned view,Point feet,Point head){
+    float x=head.x-feet.x,z=head.z-feet.z,length=hypotf(x,z);
+    if(length<.3f)return view;
+    x/=length;z/=length;
+    // From the toes to the top of the head, with the arms at both sides.
+    Point body[8*3];
+    for(unsigned i=0;i<8;i++)for(unsigned k=0;k<3;k++){
+        float along=-.15f+(length+.45f)*i/7,side=(k-1.f)*.35f;
+        body[3*i+k]=(Point){feet.x+x*along-z*side,feet.y+(head.y-feet.y)*along/length+.1f,feet.z+z*along+x*side};
+    }
+    while(view && view<world.view_count){
+        const PortalView *v=world.views+view;
+        unsigned parent=v->tag<16?0:v->first+1;
+        const Aperture *a=world.rooms[world.views[parent].room].openings+(parent?v->second:v->first);
+        Point n=a->exit.normal,o=a->verts[0];bool out=false;
+        for(unsigned i=0;i<24;i++){
+            C3D_FVec p=Mtx_MultiplyFVecH(&a->inverse,FVec3_New(body[i].x,body[i].y,body[i].z));
+            body[i]=(Point){p.x,p.y,p.z};
+            float d=(p.x-o.x)*n.x+(p.y-o.y)*n.y+(p.z-o.z)*n.z;
+            out|=fabsf(d)<=.25f && portal_contains(a->verts,a->indices,a->count,n,(Point){p.x-d*n.x,p.y-d*n.y,p.z-d*n.z});
+        }
+        if(!out)break;
+        view=parent;
+    }
+    return view;
+}
 void campaign_stencil(unsigned portal) {
     unsigned tag=portal<world.view_count?world.views[portal].tag:0;
     C3D_StencilTest(tag!=0,GPU_EQUAL,tag,tag<16?15:255,0);

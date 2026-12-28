@@ -60,6 +60,7 @@ uint32_t campaign_light(unsigned room,Point position);
 Point campaign_from_neighbour(unsigned slot,Point position);
 bool campaign_placement(unsigned room,unsigned portal,Player *body);
 unsigned campaign_body_view(unsigned view,Point feet,bool crouched);
+unsigned campaign_lying_view(unsigned view,Point feet,Point head);
 void campaign_stencil(unsigned portal);
 #ifdef __3DS__
 void draw_aperture(int uniform,const C3D_Mtx *view,unsigned first,unsigned count,bool crosses_near);
