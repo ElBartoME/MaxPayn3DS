@@ -1451,6 +1451,20 @@ static void draw_item(unsigned room,Point pos,float yaw,float roll,float spin,co
         else item_mesh_draw(category,name,uniform,&model);
     }
 }
+// Finding them means going through the whole map. Both eyes show the same ones.
+typedef struct {uint16_t id;const char *category,*name;} ShownItem;
+static ShownItem shown_items[128];
+static unsigned shown_count;
+static bool shown_all; // False if some did not fit: search again for every eye.
+static void find_shown_items(void){
+    shown_count=0;shown_all=true;
+    for(unsigned i=1;i<director.count;i++){
+        const char *category=NULL,*name=world_item(i,&category);
+        if(!name)continue;
+        if(shown_count==sizeof shown_items/sizeof *shown_items){shown_all=false;return;}
+        shown_items[shown_count++]=(ShownItem){i,category,name};
+    }
+}
 void campaign_draw_items(int uniform,const C3D_Mtx *combined) {
     for(unsigned i=0;i<sizeof casings/sizeof *casings;i++){
         const Casing *b=casings+i;
@@ -1458,8 +1472,9 @@ void campaign_draw_items(int uniform,const C3D_Mtx *combined) {
         if(b->life>0 && p->active)draw_item(p->room,p->position,0,p->resting?1.57f:b->life*b->spin,
             p->resting?0:b->life*6,"cases",case_events[b->gun].mesh,uniform,combined,NULL,NULL);
     }
-    for(unsigned i=1;i<director.count;i++) {
-        const char *category=NULL,*name=world_item(i,&category);
+    for(unsigned k=shown_all?0:1;k<(shown_all?shown_count:director.count);k++) {
+        unsigned i=shown_all?shown_items[k].id:k;
+        const char *category=shown_all?shown_items[k].category:NULL,*name=shown_all?shown_items[k].name:world_item(i,&category);
         if(!name)continue;
         const EntityState *e=director.state+i;
         Point pos,forward,up;director_pose(i,&pos,&forward,&up);
@@ -1503,6 +1518,7 @@ void campaign_draw_weapon(unsigned instance,const Animation *animation,int unifo
     }
 }
 void campaign_prepare_weapon_effects(unsigned visible,unsigned count){
+    find_shown_items();
     // Actor palettes have now been prepared for this frame. Both eyes share
     // one emission at the very same socket used to draw each weapon.
     for(unsigned instance=0;instance<=count;instance++){
