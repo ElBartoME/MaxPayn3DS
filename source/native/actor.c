@@ -54,9 +54,28 @@ typedef struct {
 static bool dynamic_lighting;
 static Rig max_rig,enemy_rig,cast_rigs[CAST_SLOTS];
 static char cast_names[CAST_SLOTS][64];
-typedef struct {Rig *rig;DrawVertex *vertices;unsigned capacity,entity;C3D_BufInfo binding;PoseStamp stamp;} Instance;
+typedef struct {Rig *rig;DrawVertex *vertices;unsigned capacity,entity;C3D_BufInfo binding;PoseStamp stamp;
+    // The page the GPU is not reading (see vertex_pages.h), and whose texture
+    // coordinates each page holds: [0] for vertices, [1] for spare.
+    DrawVertex *spare;C3D_BufInfo spare_binding;const Rig *layout[2];
+} Instance;
 static Instance cast_instances[CAST_SLOTS];
 static unsigned active_cast;
+static DrawVertex *player_spare;static C3D_BufInfo player_spare_binding;
+static DrawVertex *spare_page(unsigned corners,C3D_BufInfo *binding){
+    // A second page is only worth it while streaming keeps plenty of room.
+    size_t bytes=corners*sizeof(DrawVertex);
+    if(linearSpaceFree()<bytes+(1u<<20))return NULL;
+    DrawVertex *v=linearAlloc(bytes);if(!v)return NULL;
+    BufInfo_Init(binding);
+    if(BufInfo_Add(binding,v,sizeof(*v),3,0x210)<0){linearFree(v);return NULL;}
+    return v;
+}
+bool actor_double_buffered(void){
+    if(!player_spare)return false;
+    for(unsigned i=0;i<active_cast;i++)if(!cast_instances[i].spare)return false;
+    return true;
+}
 static struct {unsigned bone;Point position;} torso;
 static uint8_t face_variant[CAST_SLOTS+1];
 static uint8_t upper[MAX_BONES];
@@ -271,6 +290,12 @@ static bool prepare_buffers(Rig *r,unsigned count) {
     return true;
 }
 
+static bool prepare_player(void){
+    if(!prepare_buffers(&max_rig,1))return false;
+    if(!player_spare && (player_spare=spare_page(max_rig.mesh.corners,&player_spare_binding)))
+        memcpy(player_spare,max_rig.buffer[0],max_rig.mesh.corners*sizeof *player_spare);
+    return true;
+}
 static void close_rig(Rig *r) {
     for(unsigned i=0;i<3;i++)if(r->face_mask&(1u<<i))C3D_TexDelete(r->faces+i);
     for (unsigned i=0;i<r->texture_count;i++) if(r->owned_textures&(1u<<i)) C3D_TexDelete(&r->textures[i]);
@@ -298,7 +323,7 @@ bool actor_load(bool young,bool actor_lights) {
     fclose(rig);
     for(unsigned i=0;i<2;i++)if(arms[i].shoulder>=n || arms[i].hand>=n)ok=false;
     for(unsigned i=0;ok && i<n;i++)if(groups[i]>2)ok=false;
-    return ok && load_rig(&max_rig,young?"romfs:/young.actor":"romfs:/max.actor",false) && max_rig.mesh.bones==n && prepare_buffers(&max_rig,1);
+    return ok && load_rig(&max_rig,young?"romfs:/young.actor":"romfs:/max.actor",false) && max_rig.mesh.bones==n && prepare_player();
 }
 bool actor_rifle(void) {
     if (clips[RIFLE_IDLE].keys) return true;
@@ -417,6 +442,7 @@ bool actor_cast(unsigned count,const char *const *names,const unsigned *entities
         if(j<count)continue;
         if(!waited){if(C3D_FrameBegin(0))C3D_FrameEnd(0);waited=true;}
         for(j=0;j<CAST_SLOTS;j++)if(cast_instances[j].rig==cast_rigs+i)cast_instances[j].rig=NULL;
+        for(j=0;j<CAST_SLOTS;j++)for(unsigned k=0;k<2;k++)if(cast_instances[j].layout[k]==cast_rigs+i)cast_instances[j].layout[k]=NULL;
         close_rig(cast_rigs+i);cast_names[i][0]=0;empty++;
     }
     active_cast=count;
@@ -428,12 +454,15 @@ bool actor_cast(unsigned count,const char *const *names,const unsigned *entities
             if(instance->vertices){
                 if(!waited){if(C3D_FrameBegin(0))C3D_FrameEnd(0);waited=true;}
                 linearFree(instance->vertices);
+                if(instance->spare)linearFree(instance->spare);
             }
+            instance->spare=NULL;instance->layout[0]=instance->layout[1]=NULL;
             instance->capacity=0;instance->vertices=native_asset_alloc(r->mesh.corners*sizeof(DrawVertex));
             if(!instance->vertices)return false;
             instance->capacity=r->mesh.corners;
             BufInfo_Init(&instance->binding);
             if(BufInfo_Add(&instance->binding,instance->vertices,sizeof(DrawVertex),3,0x210)<0)return false;
+            instance->spare=spare_page(instance->capacity,&instance->spare_binding);
         }
         if(instance->entity!=entities[i])instance->stamp.tick=0;
         instance->entity=entities[i];
@@ -454,9 +483,11 @@ void actor_close(void) {
     for(unsigned i=0;i<CAST_SLOTS;i++){
         close_rig(cast_rigs+i);cast_names[i][0]=0;
         if(cast_instances[i].vertices)linearFree(cast_instances[i].vertices);
+        if(cast_instances[i].spare)linearFree(cast_instances[i].spare);
         cast_instances[i]=(Instance){0};
     }
     active_cast=0;
+    if(player_spare){linearFree(player_spare);player_spare=NULL;}
     close_rig(&max_rig);
     for (unsigned i=0;i<CLIP_COUNT;i++) { free(clips[i].keys);clips[i]=(Palette){0}; }
 }
@@ -876,12 +907,6 @@ void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedde
     if (!dynamic_lighting && instance && stamp->tick && stamp->embedded_weapon==embedded_weapon &&
         stamp->gait==a->gait && stamp->action==a->action &&
         stamp->weapon==a->weapon && stamp->scripted==a->scripted && now-stamp->tick<SYSCLOCK_ARM11/32) return;
-    if(cast && !stamp->tick){
-        for(unsigned i=0;i<r->mesh.corners;i++){
-            cast->vertices[i].u=r->corners[i].u;cast->vertices[i].v=r->corners[i].v;
-            memset(cast->vertices[i].color,255,sizeof cast->vertices[i].color);
-        }
-    }
     // The cast list and blend histories can be reordered independently.
     // Match the exact vertex buffer contents to the displayed palette before
     // reusing it. Always advance the animation and transition state first.
@@ -902,6 +927,21 @@ void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedde
     stamp->light=light;
     memcpy(history->displayed,palette,bytes);
     history->valid=true;
+    if(cast && cast->spare){
+        DrawVertex *v=cast->vertices;cast->vertices=cast->spare;cast->spare=v;
+        C3D_BufInfo b=cast->binding;cast->binding=cast->spare_binding;cast->spare_binding=b;
+        const Rig *l=cast->layout[0];cast->layout[0]=cast->layout[1];cast->layout[1]=l;
+    }else if(r==&max_rig && player_spare){
+        DrawVertex *v=r->buffer[0];r->buffer[0]=player_spare;player_spare=v;
+        C3D_BufInfo b=r->binding[0];r->binding[0]=player_spare_binding;player_spare_binding=b;
+    }
+    if(cast && cast->layout[0]!=r){
+        for(unsigned i=0;i<r->mesh.corners;i++){
+            cast->vertices[i].u=r->corners[i].u;cast->vertices[i].v=r->corners[i].v;
+            memset(cast->vertices[i].color,255,sizeof cast->vertices[i].color);
+        }
+        cast->layout[0]=r;
+    }
     DrawVertex *buffer=cast?cast->vertices:r->buffer[slot];
     stamp->hand=palette[r->mesh.socket];
     stamp->left_hand=offhand_socket(palette+arms[1].hand,stamp->hand);
