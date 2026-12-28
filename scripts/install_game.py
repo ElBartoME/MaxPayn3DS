@@ -164,7 +164,7 @@ def conversion_steps(disc, source, native, campaign):
     # Same order and converters as the documented source build. No make, C
     # compiler, devkitARM or console SDK is installed on the player's computer.
     return [
-        ('Read disc', 'campaign_source.py', disc, source),
+        ('Read game files', 'campaign_source.py', disc, source),
         ('Menu and player assets', 'pack_native.py', disc, native),
         ('Campaign maps', 'pack_campaign.py', disc, campaign, '--texture-limit', '512'),
         ('Scripts', 'pack_campaign_events.py', source, campaign, '--disc', disc),
@@ -183,7 +183,7 @@ def conversion_steps(disc, source, native, campaign):
         ('Particles', 'pack_campaign_particles.py', disc, campaign/'particles.pak'),
         ('Projectiles and decals', 'pack_campaign_projectiles.py', disc, campaign/'projectiles.bin'),
         ('Movement', 'pack_campaign_moves.py', disc, campaign/'moves.anim'),
-        ('Disc movies', 'pack_campaign_movies.py', disc, campaign),
+        ('Movies', 'pack_campaign_movies.py', disc, campaign),
     ]
 
 
@@ -222,7 +222,7 @@ def validate_assets(native, campaign, locale, disc=None):
         from xbox_disc import movie_source
         for name in MOVIES:
             if bool(movie_source(disc,name)) != (campaign/(name+'.mpv')).is_file():
-                raise ValueError('Incomplete disc movies: '+name)
+                raise ValueError('Incomplete movies: '+name)
         pages=campaign/'pages'
         if {p.stem for p in pages.glob('*.pan')} != {p.stem for p in pages.glob('*.565')} - {'black'}:
             raise ValueError('Incomplete graphic novel panel timings')
@@ -321,7 +321,7 @@ def main(argv=None):
             disc = private/'discs'/source_id[:16]
             if not (disc/'.extracted').is_file():
                 if shutil.disk_usage(private).free < 12 << 30:
-                    raise ValueError('At least 12 GiB free space is needed for first-time disc conversion.')
+                    raise ValueError('At least 12 GiB free space is needed for the first conversion.')
                 from extract_xiso import extract
                 stage = disc.with_name(disc.name+'.partial')
                 if stage.exists(): shutil.rmtree(stage)
