@@ -411,8 +411,12 @@ static Rig *cast_rig(const char *name){
     if(!ok){close_rig(r);return NULL;}
     strcpy(cast_names[empty],name);return r;
 }
+static bool load_faces(Rig *r,const char *skin,bool grin);
 void actor_preload(const char *name){
-    if(linearSpaceFree()>3*1024*1024)cast_rig(name);
+    if(linearSpaceFree()<=3*1024*1024)return;
+    Rig *r=cast_rig(name);
+    // The first shout and the first death would otherwise wait for the SD card.
+    for(unsigned grin=0;r && grin<2 && linearSpaceFree()>3*1024*1024;grin++)load_faces(r,name,grin);
 }
 bool actor_cast(unsigned count,const char *const *names,const unsigned *entities) {
     if(count>CAST_SLOTS)return false;

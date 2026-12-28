@@ -1254,6 +1254,9 @@ static void preload_weapon_sounds(bool equipped_only){
         }
     }
 }
+static void preload_drop(const char *weapon){
+    if(director_has_text(weapon) && linearSpaceFree()>3*1024*1024)item_mesh_load("items",weapon);
+}
 static bool preload_stage_models(void){
     const char *const debris[]={"wood_crate","debris_wood_crate","debris_blue_sign"};
     for(unsigned i=0;i<3;i++)if(!item_mesh_load("debris",debris[i]))return false;
@@ -1283,6 +1286,7 @@ static bool preload_stage_models(void){
         }
         ui_loading_progress(91+7*i/director.count);
     }
+    combat_visit_drops(preload_drop);
     return true;
 }
 static const char *projectile_folder(const char *name,bool pickup){
