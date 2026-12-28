@@ -62,6 +62,7 @@ typedef struct GuestMesh {
     unsigned owner;
     C3D_Mtx placement;
     PropSet props;
+    PropSet inside; // Those of them that still reach into the room itself.
     struct GuestMesh *next;
 } GuestMesh;
 // "matrix" and "mask" are those the joined faces were last built with.
@@ -75,6 +76,7 @@ typedef struct {
     RoomInfo info;
     Aperture *openings;
     Mesh geometry, masks;
+    RayBounds bounds;
     uint8_t *solid_data,*materials,*masks_live;
     unsigned solid_bytes,faces;bool check_player,pierceable;
     SceneBounds *blocks,*live_blocks;
@@ -946,6 +948,13 @@ static bool prepare_stage(void) {
         memset(r->masks_live,SCENE_BODY|SCENE_SHOT,r->faces);
         r->solid_data=malloc(r->solid_bytes?r->solid_bytes:1);
         if(!r->solid_data || !read_data(r->solid_data,1,r->solid_bytes) || !index_solids(r) || !load_textures(&r->geometry,world_limit,world_limit))return false;
+        if(r->faces)scene_face_bounds((Triangle*)r->solid_data,r->faces,&r->bounds.lo,&r->bounds.hi);
+        else r->bounds=r->geometry.bounds?r->geometry.bounds[0]:(RayBounds){{0,0,0},{0,0,0}};
+        for(unsigned i=0;r->geometry.bounds && i<r->geometry.count;i++){
+            extend_box(&r->bounds,r->geometry.bounds[i].lo);extend_box(&r->bounds,r->geometry.bounds[i].hi);
+        }
+        for(unsigned i=0;i<r->info.exits;i++)
+            for(unsigned k=0;k<openings[i].exit.points;k++)extend_box(&r->bounds,openings[i].verts[k]);
         unsigned count=r->info.exits;if(!count)continue;
         r->openings=malloc(count*sizeof(Aperture));if(!r->openings)return false;
         memcpy(r->openings,openings,count*sizeof(Aperture));
@@ -1293,7 +1302,7 @@ static bool join_guest_collision(FaceChange own){
         const StageRoom *home=world.rooms+g->owner;
         for(unsigned i=0;i<home->info.solids;i++){
             const Solid *s=home->solids+i;
-            if(s->prop<0 || !set_contains(&g->props,s->prop) || !prop_channels(campaign_props+s->prop))continue;
+            if(s->prop<0 || !set_contains(&g->inside,s->prop) || !prop_channels(campaign_props+s->prop))continue;
             if(world.guest_count>=CAMPAIGN_PROPS)return false;
             GuestSolid *to=world.guest_solids+world.guest_count++;
             if(to->solid!=s || to->first!=total)to->built=false;
@@ -1392,10 +1401,19 @@ void campaign_update_moving_rooms(void){
                 (*ptr)->owner=home;(*ptr)->placement=placed->from;
             }
             set_membership(&(*ptr)->props,id,true);
+            // A long train stays a visitor of every room it came through. Once it
+            // is beyond this one, only the rooms further on need to draw it.
+            C3D_Mtx local,moved;float m[12];
+            matrix(&local,motion);Mtx_Multiply(&moved,&(*ptr)->placement,&local);affine(m,&moved);
+            const RayBounds *space=&world.rooms[placed->room].bounds,*box=&world.prop_bounds[id].box;
+            const float margin=2;
+            set_membership(&(*ptr)->inside,id,bounds_overlap(box->lo,box->hi,m,
+                (Point){space->lo.x-margin,space->lo.y-margin,space->lo.z-margin},
+                (Point){space->hi.x+margin,space->hi.y+margin,space->hi.z+margin}));
         }
         for(unsigned r=0;r<world.h.rooms;r++)if(!visited[r]){
             for(GuestMesh *g=world.rooms[r].guests;g;g=g->next)
-                if(g->owner==home)set_membership(&g->props,id,false);
+                if(g->owner==home){set_membership(&g->props,id,false);set_membership(&g->inside,id,false);}
         }
     }
 }
@@ -1453,15 +1471,19 @@ static float decal_depth_offset(const C3D_Mtx *clip,const Vertex *verts,unsigned
     return bias;
 }
 
+static void view_planes(C3D_FVec planes[4],const C3D_Mtx *view,const ScreenRect *rect){
+    planes[0]=FVec4_Subtract(view->r[0],FVec4_Scale(view->r[3],rect->l));
+    planes[1]=FVec4_Subtract(FVec4_Scale(view->r[3],rect->r),view->r[0]);
+    planes[2]=FVec4_Subtract(view->r[1],FVec4_Scale(view->r[3],rect->b));
+    planes[3]=FVec4_Subtract(FVec4_Scale(view->r[3],rect->t),view->r[1]);
+}
 static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mode,const ScreenRect *rect,const PropSet *visitors) {
     if(!(mesh->modes&(1u<<mode)))return;
-    C3D_FVec planes[4];
-    if(mesh->bounds){
-        planes[0]=FVec4_Subtract(view->r[0],FVec4_Scale(view->r[3],rect->l));
-        planes[1]=FVec4_Subtract(FVec4_Scale(view->r[3],rect->r),view->r[0]);
-        planes[2]=FVec4_Subtract(view->r[1],FVec4_Scale(view->r[3],rect->b));
-        planes[3]=FVec4_Subtract(FVec4_Scale(view->r[3],rect->t),view->r[1]);
-    }
+    C3D_FVec planes[4],moved_planes[4];
+    if(mesh->bounds)view_planes(planes,view,rect);
+    // Bounds are in authored coordinates. For a prop that has moved, take the
+    // view there. A train would otherwise be drawn whole through every opening.
+    C3D_Mtx moved_view;int placed_prop=-1;
     C3D_SetBufInfo((C3D_BufInfo*)&mesh->binding);
     int last=-2,alpha=-1;unsigned start=0;bool cull_back=false;
     for(unsigned i=0;i<mesh->count;i++) {
@@ -1473,10 +1495,13 @@ static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mod
         CampaignProp *prop=b.prop<0?NULL:&campaign_props[b.prop];
         if(prop && (prop->hidden || director_camera_overlay(b.prop))) continue;
         int transform=prop && prop->moved?b.prop:-1;
-        if(transform<0 && mesh->bounds && outside_view(mesh->bounds+i,planes))continue;
+        if(transform>=0 && transform!=placed_prop){
+            C3D_Mtx m;matrix(&m,prop->matrix);Mtx_Multiply(&moved_view,view,&m);placed_prop=transform;
+            if(mesh->bounds)view_planes(moved_planes,&moved_view,rect);
+        }
+        if(mesh->bounds && outside_view(mesh->bounds+i,transform<0?planes:moved_planes))continue;
         if(mode){
-            C3D_Mtx placed;const C3D_Mtx *matrix_ptr=view;
-            if(transform>=0){C3D_Mtx m;matrix(&m,prop->matrix);Mtx_Multiply(&placed,view,&m);matrix_ptr=&placed;}
+            const C3D_Mtx *matrix_ptr=transform<0?view:&moved_view;
             C3D_Tex *diffuse=world.textures+(b.base&TEXTURE_INDEX);
             C3D_Tex *light=world.textures+(b.light?b.light:1);
             // Projected light keeps decal ordering and the same surface bias.
@@ -1492,9 +1517,7 @@ static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mod
             continue;
         }
         if(transform!=last) {
-            if(transform<0) C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,view);
-            else {C3D_Mtx m,combined;matrix(&m,prop->matrix);Mtx_Multiply(&combined,view,&m);
-                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,&combined);}
+            C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,transform<0?view:&moved_view);
             last=transform;
         }
         if(front_only!=cull_back){
@@ -1545,9 +1568,9 @@ void campaign_draw_camera_overlay(int loc,const C3D_Mtx *view){
 static void draw_room(const StageRoom *room,int loc,const C3D_Mtx *view,unsigned mode,const ScreenRect *rect){
     draw_layer(&room->geometry,loc,view,mode,rect,NULL);
     for(const GuestMesh *g=room->guests;g;g=g->next){
-        if(!g->props.count)continue;
+        if(!g->inside.count)continue;
         C3D_Mtx placed;Mtx_Multiply(&placed,view,&g->placement);
-        draw_layer(&world.rooms[g->owner].geometry,loc,&placed,mode,rect,&g->props);
+        draw_layer(&world.rooms[g->owner].geometry,loc,&placed,mode,rect,&g->inside);
     }
 }
 void campaign_queue_translucent(int loc,const C3D_Mtx *view,const bool *enabled){
@@ -1557,7 +1580,7 @@ void campaign_queue_translucent(int loc,const C3D_Mtx *view,const bool *enabled)
             const PortalView *v=world.views+i;const StageRoom *r=world.rooms+v->room;
             if(!eye_views[v->tag] || !campaign_view_enabled(i,enabled))continue;
             bool any=r->geometry.modes&(1u<<mode);
-            for(GuestMesh *g=r->guests;!any && g;g=g->next)any=g->props.count && (world.rooms[g->owner].geometry.modes&(1u<<mode));
+            for(GuestMesh *g=r->guests;!any && g;g=g->next)any=g->inside.count && (world.rooms[g->owner].geometry.modes&(1u<<mode));
             if(!any)continue;
             if(mode==3 && !(world.beacon_color=particles_police_color(v->room)))continue;
             world.blend_view=i;
