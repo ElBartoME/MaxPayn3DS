@@ -43,8 +43,10 @@ void actor_set_light(unsigned slot,ActorLight light);
 // True when actor_prepare never writes vertices that the GPU may be reading.
 bool actor_double_buffered(void);
 void actor_prepare(const Animation *anim,float pitch,unsigned instance,bool embedded_weapon,uint64_t now);
-// Call after the last actor_prepare of a frame, before anything uses the vertices.
+// Call before the GPU gets the frame. Until then the vertices may be incomplete.
 void actor_finish(void);
+// Runs work on the second core, before the bodies queued later. False without one.
+bool actor_queue(void (*work)(void));
 // Whether the system granted the core that shares the skinning.
 bool actor_second_core(void);
 bool actor_face(unsigned instance,const char *skin,unsigned variant);

@@ -906,6 +906,7 @@ static inline unsigned channel(float ambient,float diffuse,float shade){
     return (unsigned)(level<255.f?level:255.f);
 }
 typedef struct {
+    void (*work)(void); // Anything else than a body.
     const Rig *rig;const Matrix *palette;const ActorLight *light;DrawVertex *buffer;unsigned weapon;bool embedded_weapon;
 } SkinJob;
 static void skin(const SkinJob *job,Point *posed,uint32_t *colors){
@@ -960,11 +961,12 @@ static void flush_skin(const SkinJob *job){
     GSPGPU_FlushDataCache(job->buffer,job->rig->ends[job->embedded_weapon?job->weapon+1:0].corners*sizeof(DrawVertex));
 }
 // Skinning is the largest part of a frame with several characters. A New 3DS
-// has a third core for it: this one evaluates the poses and queues the bodies,
-// then both work through the queue until actor_finish() returns.
+// has a third core for it: this one evaluates the poses, queues the bodies and
+// goes on with the draw commands, which only refer to the vertices. Then both
+// work through what is left until actor_finish() returns.
 static struct {
     Thread thread;LightLock lock;LightEvent wake,idle;
-    SkinJob jobs[CAST_SLOTS];unsigned count,taken;
+    SkinJob jobs[CAST_SLOTS+2];unsigned count,taken;
     Point *posed;uint32_t *colors;unsigned points; // The worker's own scratch.
     unsigned fpscr;bool stop;
 } skinner;
@@ -980,7 +982,9 @@ static void skin_worker(void *arg){
     for(;;){
         LightEvent_Wait(&skinner.wake);
         if(skinner.stop)return;
-        for(const SkinJob *job;(job=next_skin_job(true));)skin(job,skinner.posed,skinner.colors);
+        for(const SkinJob *job;(job=next_skin_job(true));){
+            if(job->work)job->work();else skin(job,skinner.posed,skinner.colors);
+        }
     }
 }
 static void close_skinner(void){
@@ -999,25 +1003,33 @@ static void open_skinner(void){
     skinner.thread=threadCreate(skin_worker,NULL,8*1024,0x30,2,false);
 }
 bool actor_second_core(void){return skinner.thread!=NULL;}
+static void push_job(const SkinJob *job){
+    LightLock_Lock(&skinner.lock);skinner.jobs[skinner.count++]=*job;LightLock_Unlock(&skinner.lock);
+    LightEvent_Signal(&skinner.wake);
+}
+bool actor_queue(void (*work)(void)){
+    if(!skinner.thread || skinner.count==sizeof skinner.jobs/sizeof *skinner.jobs)return false;
+    push_job(&(SkinJob){.work=work});return true;
+}
 static bool queue_skin(const SkinJob *job){
-    if(!skinner.thread || skinner.count==CAST_SLOTS)return false;
+    if(!skinner.thread || skinner.count==sizeof skinner.jobs/sizeof *skinner.jobs)return false;
     unsigned points=job->rig->mesh.points;
     if(skinner.points<points){
-        if(skinner.count)return false; // The worker may be using the scratch.
+        for(unsigned i=0;i<skinner.count;i++)if(!skinner.jobs[i].work)return false; // The worker may be using the scratch.
         free(skinner.posed);free(skinner.colors);
         skinner.posed=malloc(points*sizeof *skinner.posed);skinner.colors=malloc(points*sizeof *skinner.colors);
         skinner.points=skinner.posed && skinner.colors?points:0;
         if(!skinner.points)return false;
     }
-    LightLock_Lock(&skinner.lock);skinner.jobs[skinner.count++]=*job;LightLock_Unlock(&skinner.lock);
-    LightEvent_Signal(&skinner.wake);
-    return true;
+    push_job(job);return true;
 }
 void actor_finish(void){
     if(!skinner.count)return;
-    for(const SkinJob *job;(job=next_skin_job(false));)skin(job,job->rig->posed,job->rig->colors);
+    for(const SkinJob *job;(job=next_skin_job(false));){
+        if(job->work)job->work();else skin(job,job->rig->posed,job->rig->colors);
+    }
     LightEvent_Wait(&skinner.idle);
-    for(unsigned i=0;i<skinner.count;i++)flush_skin(skinner.jobs+i);
+    for(unsigned i=0;i<skinner.count;i++)if(!skinner.jobs[i].work)flush_skin(skinner.jobs+i);
     LightLock_Lock(&skinner.lock);skinner.count=skinner.taken=0;LightLock_Unlock(&skinner.lock);
 }
 void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedded_weapon,u64 now) {
@@ -1066,8 +1078,9 @@ void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedde
     DrawVertex *buffer=cast?cast->vertices:r->buffer[slot];
     stamp->hand=palette[r->mesh.socket];
     stamp->left_hand=offhand_socket(palette+arms[1].hand,stamp->hand);
-    SkinJob job={r,history->displayed,&stamp->light,buffer,a->weapon,embedded_weapon};
-    if(cast && queue_skin(&job))return;
+    SkinJob job={NULL,r,history->displayed,&stamp->light,buffer,a->weapon,embedded_weapon};
+    // Alone, the player is skinned at once: actor_center() reads the result.
+    if((cast || (!instance && skinner.count)) && queue_skin(&job))return;
     skin(&job,r->posed,r->colors);flush_skin(&job);
 }
 static bool load_faces(Rig *r,const char *skin,bool grin){
