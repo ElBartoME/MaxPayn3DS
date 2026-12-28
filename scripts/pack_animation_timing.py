@@ -85,9 +85,9 @@ def transition_data(executable, action_ids):
     try:
         cpu.emu_start(constructor, finished, count=100_000)
     except UcError as error:
-        raise ValueError('Could not extract Xbox animation transition rules') from error
+        raise ValueError('Could not extract animation transition rules') from error
     if cpu.reg_read(UC_X86_REG_EIP) != finished:
-        raise ValueError('Xbox animation rule constructor did not finish')
+        raise ValueError('Animation rule constructor did not finish')
 
     copy_pairs, phase_pairs = map(sorted, trees.values())
     check_pairs(copy_pairs, phase_pairs)
@@ -106,7 +106,7 @@ def check_pairs(copy_pairs, phase_pairs):
 def action_ids_from_disc(disc):
     header = member(archive_root(disc) / 'x_headers.ras', 'data/database/characteranimid.h')
     if not is_pc(disc) and hashlib.sha256(header).hexdigest() != ACTION_HEADER_SHA:
-        raise ValueError('Unsupported Xbox animation action IDs')
+        raise ValueError('Unsupported animation action IDs')
     return {
         key.lower(): int(value, 0)
         for key, value in re.findall(r'#define\s+CHARANIM_(\w+)\s+(0x[0-9a-fA-F]+|[0-9]+)', header.decode('latin1'))
@@ -129,7 +129,7 @@ def encode(disc, folder):
         key = index[offset:offset + 64].split(b'\0', 1)[0].decode()
         value = action_ids.get(key, RULE_COUNT)
         if not 0 <= value < RULE_COUNT:
-            raise ValueError(f'Missing Xbox transition rule for {key}')
+            raise ValueError(f'Missing transition rule for {key}')
         mapping.append(value)
     return (
         struct.pack('<4sIIII', b'TRN1', RULE_COUNT, action_count, len(copy_pairs), len(phase_pairs))

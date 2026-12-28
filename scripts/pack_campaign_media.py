@@ -102,7 +102,7 @@ def apply_objective_translation(table, path):
             raise ValueError(f'Invalid translation line {number}')
         target = table/(key+'.txt')
         if not target.is_file():
-            raise ValueError(f'Translation key is absent from the supplied disc: {key}')
+            raise ValueError(f'Translation key is absent from the supplied game files: {key}')
         target.write_text(text+'\n', encoding='utf-8', newline='\n')
 
 
