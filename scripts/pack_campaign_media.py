@@ -68,8 +68,9 @@ def loading_screens(disc,source,out):
         entries={e.path.lower():e for e in ras.read_directory(data).entries}
         for level in json.loads((source/'levels.json').read_text()):
             name=Path(level['loadingscreen'].replace(chr(92),'/')).name.lower()
-            key='data/database/levels/autosave/'+name
-            write_screen(ras.member_bytes(data,entries[key]),dest/(level['id']+'.565'),comic=True,preserve_aspect=name=='p0l0.dds')
+            name=Path(name).stem
+            key='data/database/levels/autosave/'+name+'.dds'
+            write_screen(ras.member_bytes(data,entries[key]),dest/(level['id']+'.565'),comic=True,preserve_aspect=name=='p0l0')
 
 
 def apply_objective_translation(table, path):
