@@ -15,7 +15,8 @@ static unsigned triangle_count,block_count,block_capacity;
 // The five near-plane rays, movement and ground probes often cover the same
 // few metres. Keep conservative lists of intersecting blocks in face order.
 // Overflow and long rays use the full scan, so this is optional acceleration.
-enum { LOCAL_SETS=4, LOCAL_BLOCKS=128 };
+// One place per character of a large fight, plus the camera and the shots.
+enum { LOCAL_SETS=16, LOCAL_BLOCKS=128 };
 typedef struct {
     Bounds box;
     unsigned count;
