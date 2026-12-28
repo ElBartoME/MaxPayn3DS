@@ -728,7 +728,7 @@ static float cinematic_near_clip(void){
 static struct {
     StereoDepth now,goal;
     unsigned shot,camera,path;
-    bool scripted,known;
+    bool scripted,known,opening;
     Point eye,forward;
     u64 tick;
     float nearest,farthest,face;
@@ -762,7 +762,7 @@ static void comfort_measure(void){
     }
     if(!stereo_range(z,count,&comfort.nearest,&comfort.farthest))return;
     comfort.goal=stereo_fit(comfort.nearest,comfort.farthest,comfort.face);
-    if(!comfort.known){comfort.known=true;comfort.now=(StereoDepth){0,comfort.goal.screen};}
+    if(!comfort.known){comfort.known=comfort.opening=true;comfort.now=(StereoDepth){0,comfort.goal.screen};}
 }
 static StereoDepth comfort_step(const Camera *camera,bool scripted){
     u64 tick=svcGetSystemTick();
@@ -775,10 +775,7 @@ static StereoDepth comfort_step(const Camera *camera,bool scripted){
     comfort.scripted=true;
     if(cut){comfort.shot++;comfort.known=false;}
     if(!comfort.known)return (StereoDepth){0,STEREO_SCREEN};
-    // Close in quickly when something comes near, open up slowly.
-    float k=1-expf(-dt*(comfort.goal.eyes<comfort.now.eyes?12.f:5.f)),m=1-expf(-dt*8);
-    comfort.now.eyes+=(comfort.goal.eyes-comfort.now.eyes)*k;
-    comfort.now.screen+=(comfort.goal.screen-comfort.now.screen)*m;
+    stereo_follow(&comfort.now,comfort.goal,comfort.nearest,comfort.farthest,comfort.face,dt,&comfort.opening);
     return comfort.now;
 }
 const StereoDepth *room_stereo_depth(float *nearest,float *farthest,float *face){
