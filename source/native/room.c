@@ -844,7 +844,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
     draw_timing.skin=svcGetSystemTick()-section;section=svcGetSystemTick();
     async_log_watch("effects");
     if(!mission){campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
-    effects_prepare(fx,camera,zoom,!mission && !director_cut() && director.can_use);
+    effects_prepare(fx,camera,zoom,!mission && !director_cut() && director.can_use && director.story_use);
     draw_timing.effects=svcGetSystemTick()-section;
     float slider=osGet3DSliderState();
     // Recording ahead needs a settled stereo mode, since changing it touches

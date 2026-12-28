@@ -1234,9 +1234,10 @@ static bool opens_novel(unsigned id,enum EventType type,uint16_t key,unsigned de
 // What pressing the button on a switch would do now: nothing, something,
 // something it can do only once because it then turns itself off, or open a
 // graphic novel that has not been read.
-static unsigned switch_answer(unsigned id){
+static unsigned switch_answer(unsigned id,bool *story){
     const EntityDef *d=prog.def+id;unsigned activate=text_id("t_activate");
     bool acts=false,once=false,changes=false; // A telephone changes to a busy tone.
+    bool marked=false; // Story objects switch their look-at marker off once used.
     for(unsigned i=d->first_event;i<d->first_event+d->events;i++){
         const Event *e=prog.events+i;
         if(e->type!=EV_ENTITY || e->key!=activate || !e->count ||
@@ -1246,12 +1247,16 @@ static unsigned switch_answer(unsigned id){
             if(m->count && prog.by_name[m->target]==id && !strcmp(director_text(m->op),"t_enable") && !truth(director_text(m->args[0])))once=true;
             else{
                 acts=true;
+                unsigned other=prog.by_name[m->target];
+                if(m->count && other<director.count && prog.def[other].trigger==4 && director.state[other].enabled &&
+                   !strcmp(director_text(m->op),"t_enable") && !truth(director_text(m->args[0])))marked=true;
                 if(m->count && prog.by_name[m->target]==id && !strcmp(director_text(m->op),"fsm_switch") && m->args[0]!=director.state[id].state)changes=true;
             }
         }
     }
+    *story=acts && marked;
     if(!acts)return 0;
-    if((once || changes) && opens_novel(id,EV_ENTITY,activate,4))return 3;
+    if((once || changes) && opens_novel(id,EV_ENTITY,activate,4)){*story=true;return 3;}
     return 1+once;
 }
 // The original only offers what lies within 65 degrees of where Max looks
@@ -1261,6 +1266,7 @@ static unsigned switch_answer(unsigned id){
 // else, then what works once before a drawer that only ever rattles. A switch without an answer never counts:
 // the lid of a crate waits for the note on it and must not use itself up before.
 static unsigned faced_switch(Point center,unsigned room,float yaw){
+    director.story_use=false;
     const float si=sinf(yaw),co=cosf(yaw);
     unsigned nearest=DIRECTOR_NONE;
     float best=INFINITY;bool novel=false;
@@ -1277,10 +1283,10 @@ static unsigned faced_switch(Point center,unsigned room,float yaw){
         if(flat>reach*reach || fabsf(y)>=radius+1)continue;
         float ahead=flat>.35f*.35f?(x*si+z*co)/sqrtf(flat):1;
         if(ahead<.4226f)continue;
-        unsigned answer=switch_answer(id);
+        bool story;unsigned answer=switch_answer(id,&story);
         if(!answer || (novel && answer<3))continue;
         distance=sqrtf(distance)*(1.5f-ahead)*(answer==2?.5f:1);
-        if(distance<best || (answer==3 && !novel)){nearest=id;best=distance;novel=answer==3;}
+        if(distance<best || (answer==3 && !novel)){nearest=id;best=distance;novel=answer==3;director.story_use=story;}
     }
     return nearest;
 }

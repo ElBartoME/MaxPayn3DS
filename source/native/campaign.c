@@ -394,7 +394,10 @@ static bool read_notes(void) {
     const char *names[DIRECTOR_NOTES];
     for(unsigned i=0;i<director.note_count;i++) names[i]=director_text(director.notes[i]);
     if(C3D_FrameBegin(0)) C3D_FrameEnd(0);
+    // The world stands still behind the pages, and so do its voices.
+    bank_pause(true);
     bool ok=comic_campaign(names,director.note_count,log_file);
+    bank_pause(false);
     director.novel=false;director.note_count=0;hud_dirty=true;return ok;
 }
 static bool enter(unsigned id) {
@@ -1400,23 +1403,38 @@ static void pause_frame(float dt,void *context){
     }
     room_render_campaign(pause->player,pause->animation,view,pause->effects,cast,count,inventory.equipped<0,dt<0?pause->zoom:1);
 }
+// Follows the floor from the feet of the body to a point below it. Going there
+// step by step finds steps above the feet without looking through a ceiling,
+// and stops at a drop or at furniture that no stair is as high as.
 static bool lying_ground(unsigned room,const Player *body,Point at,float *height){
-    float c=cosf(body->yaw),s=sinf(body->yaw);
-    Point from={body->position.x+c*at.x+s*at.z,body->position.y+.9f,body->position.z-s*at.x+c*at.z};
-    Hit hit;int prop;
-    if(!campaign_support_trace(room,from,2.1f,&hit,&prop))return false;
-    *height=hit.point.y-body->position.y;return true;
+    float c=cosf(body->yaw),s=sinf(body->yaw),length=hypotf(at.x,at.z);
+    unsigned steps=1+(unsigned)(length/.28f);
+    float ground=body->position.y;
+    for(unsigned i=1;i<=steps;i++){
+        float x=at.x*i/steps,z=at.z*i/steps;Hit hit;int prop;
+        Point from={body->position.x+c*x+s*z,ground+.34f,body->position.z-s*x+c*z};
+        if(!campaign_support_trace(room,from,.8f,&hit,&prop))return false;
+        ground=hit.point.y;
+    }
+    *height=ground-body->position.y;return true;
 }
 static void tilt_corpse(unsigned id,const Player *body,const Animation *a){
     const EntityState *e=director.state+id;MotionStyle *s=styles+id;
     if(!e->dead || e->custom_pose || !s->ready || a->gait!=FALL || visuals[id].jump.airborne){s->tilt=(CorpseTilt){0};s->tilt_done=false;return;}
     if(s->tilt_done && !memcmp(&s->tilted.position,&body->position,sizeof(Point)) && s->tilted.yaw==body->yaw)return;
-    const Player origin={0};Point neck,left,right,axes[3];float upper,lower;
+    const Player origin={0};Point neck,left,right,axes[3];
     CorpseTilt t={0};
     if(actor_projectile_frame(&origin,a,"neck",&neck,axes) && actor_projectile_frame(&origin,a,"foot-l",&left,axes) &&
        actor_projectile_frame(&origin,a,"foot-r",&right,axes)){
-        Point feet={(left.x+right.x)*.5f,0,(left.z+right.z)*.5f};
-        if(lying_ground(e->room,body,neck,&upper) && lying_ground(e->room,body,feet,&lower))t=corpse_tilt(neck,feet,upper,lower);
+        Point feet={(left.x+right.x)*.5f,0,(left.z+right.z)*.5f},ground[CORPSE_ALONG*CORPSE_ACROSS];
+        float x=neck.x-feet.x,z=neck.z-feet.z,length=hypotf(x,z);unsigned count=0;
+        // From the toes to the top of the head, as wide as the shoulders.
+        if(length>.3f && neck.y<1.1f)for(unsigned i=0;i<CORPSE_ALONG;i++)for(unsigned k=0;k<CORPSE_ACROSS;k++){
+            float along=-.08f+(length+.3f)/length*i/(CORPSE_ALONG-1),side=(k-1.f)*.22f/length;
+            Point at={feet.x+x*along+z*side,0,feet.z+z*along-x*side};
+            if(lying_ground(e->room,body,at,&at.y))ground[count++]=at;
+        }
+        t=corpse_tilt(neck,ground,count);
     }
     s->tilt=t;s->tilted=*body;
     s->tilt_done=a->gait_time>pose_bank_duration(s->gait[FALL])+.1f;

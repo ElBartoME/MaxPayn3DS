@@ -297,7 +297,10 @@ static void duel(const char *round, float far) {
 // the game's own button; "tally" says how many of Max's rounds took health from that enemy.
 static DirectorAction act;
 static struct { unsigned foe, rounds, hits, crouched; float damage, off; } tally;
-static void give(const char *weapon) { const char *const args[] = {weapon, "1"}; if (playing() && act) act(0, "c_pickupweapon", args, 2); }
+static void give(const char *weapon) {
+	const char *const gun[] = {weapon, "1"}, *const rounds[] = {weapon, "150"};
+	if (playing() && act) { act(0, "c_pickupweapon", gun, 2); act(0, "c_pickupammo", rounds, 2); }
+}
 static void range(float far) {
 	if (!playing()) return;
 	const EntityState *p = director.state;

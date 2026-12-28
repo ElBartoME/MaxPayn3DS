@@ -41,19 +41,34 @@ static inline Point death_travel(const char *name,float seconds,float distance,f
     }
     return (Point){0};
 }
-/* A body on stairs or a slope. The original traces the floor below the neck and
-   the lower legs of the dead and turns the whole body until its length follows
-   both points. All values are in the frame of the body. */
+/* A body on stairs or a slope. The original turns the whole body until its
+   length follows the floor below the neck and the lower legs. Two points miss
+   the edges of the steps between them, so lay a plane through the floor below
+   the whole body and raise it until it rests on the highest edge. All values
+   are in the frame of the body, with the ground measured from its feet. */
+enum { CORPSE_ALONG=6,CORPSE_ACROSS=3 };
 typedef struct {bool on;float x,z,way_x,way_z,angle,lift;} CorpseTilt;
-static inline CorpseTilt corpse_tilt(Point neck,Point feet,float neck_ground,float feet_ground){
-    CorpseTilt t={.x=feet.x,.z=feet.z};
-    float x=neck.x-feet.x,z=neck.z-feet.z,length=hypotf(x,z);
-    // Upright until the upper body comes down. No turn is too steep to lie on.
+static inline CorpseTilt corpse_tilt(Point neck,const Point *ground,unsigned count){
+    CorpseTilt t={0};
+    // Upright until the upper body comes down.
     float lying=fminf(1,fmaxf(0,(1.1f-neck.y)/.8f));
-    if(length<.3f || lying<=0 || fabsf(neck_ground-feet_ground)>length)return t;
-    t.angle=atan2f(neck_ground-feet_ground,length)*lying;t.lift=feet_ground*lying;
-    t.way_x=x/length;t.way_z=z/length;
-    t.on=fabsf(t.angle)>.01f || fabsf(t.lift)>.01f;
+    if(count<4 || lying<=0)return t;
+    float x=0,y=0,z=0,n=1.f/count;
+    for(unsigned i=0;i<count;i++){x+=ground[i].x*n;y+=ground[i].y*n;z+=ground[i].z*n;}
+    float xx=0,xz=0,zz=0,xy=0,zy=0;
+    for(unsigned i=0;i<count;i++){
+        float a=ground[i].x-x,b=ground[i].z-z,h=ground[i].y-y;
+        xx+=a*a;xz+=a*b;zz+=b*b;xy+=a*h;zy+=b*h;
+    }
+    // A few samples in a row say nothing about the slope across them.
+    float soft=.01f*count;xx+=soft;zz+=soft;
+    float det=xx*zz-xz*xz,sx=(xy*zz-zy*xz)/det,sz=(zy*xx-xy*xz)/det,slope=hypotf(sx,sz);
+    if(slope>1.2f)return t; // No stairs are that steep.
+    float edge=0;
+    for(unsigned i=0;i<count;i++)edge=fmaxf(edge,ground[i].y-y-sx*(ground[i].x-x)-sz*(ground[i].z-z));
+    t.x=x;t.z=z;t.lift=(y+fminf(edge,.4f))*lying;t.angle=atanf(slope)*lying;
+    if(slope>0){t.way_x=sx/slope;t.way_z=sz/slope;}
+    t.on=t.angle>.01f || fabsf(t.lift)>.01f;
     return t;
 }
 static inline void corpse_tilt_rows(const CorpseTilt *t,float m[3][4]){

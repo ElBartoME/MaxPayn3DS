@@ -139,10 +139,10 @@ static bool verify_use_target(const char *stage){
     if(darts){
         unsigned radio=director_find("::kitchen::t_radio"),drawer=director_find("::kitchen::t_drawer01");
         if(radio>=director.count || drawer>=director.count || director.state[drawer].enabled)return false;
-        if(reach(radio,1,0)!=radio || director.can_use!=true || reach(radio,1,3.14159f)!=DIRECTOR_NONE || director.can_use)return false;
+        if(reach(radio,1,0)!=radio || !director.can_use || !director.story_use || reach(radio,1,3.14159f)!=DIRECTOR_NONE || director.can_use)return false;
         Player p={.position=director.state[radio].position};p.position.y-=.9f;p.position.z-=1;
         if(!director_player(&p,director.state[radio].room,true) || !director.novel || director.note_count!=1)return false;
-        return director.state[drawer].enabled && reach(radio,1,0)==drawer; // Only now the drawer rattles.
+        return director.state[drawer].enabled && reach(radio,1,0)==drawer && director.can_use && !director.story_use; // Only now the drawer rattles.
     }
     unsigned note=director_find("::containers01::trigger01"),lid=director_find("::containers01::trigger04"),top=director_find("::containers01::top");
     if(note>=director.count || lid>=director.count || top>=director.count || reach(lid,.6f,0)!=note)return false;

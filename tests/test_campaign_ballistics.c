@@ -265,20 +265,26 @@ static Point laid(const CorpseTilt *t,Point p){
                    m[2][0]*p.x+m[2][1]*p.y+m[2][2]*p.z+m[2][3]};
 }
 static void bodies_on_stairs(void){
-    for(unsigned turn=0;turn<8;turn++)for(int side=-1;side<=1;side+=2){
-        float x=sinf(turn*.785398f),z=cosf(turn*.785398f);
-        Point neck={-1.2f*x,.12f,-1.2f*z},feet={.3f*x,0,.3f*z};
-        // The head 90 cm above or below the feet, 1.5 m along the stairs.
-        CorpseTilt t=corpse_tilt(neck,feet,side*.72f,-side*.18f);
-        assert(t.on);
-        Point a=laid(&t,(Point){neck.x,0,neck.z}),b=laid(&t,feet);
-        assert(fabsf(b.y+side*.18f)<.001f && fabsf(b.x-feet.x)<.001f && fabsf(b.z-feet.z)<.001f);
-        assert(fabsf((a.y-b.y)/hypotf(a.x-b.x,a.z-b.z)-side*.6f)<.001f);
-        assert(fabsf(hypotf(hypotf(a.x-b.x,a.z-b.z),a.y-b.y)-1.5f)<.001f); // turned, not stretched
-        Point up=laid(&t,(Point){feet.x,1,feet.z});assert(up.y-b.y>.8f);
-        assert(!corpse_tilt(neck,feet,0,0).on);                             // flat floor
-        assert(!corpse_tilt((Point){0,1.45f,.05f},feet,.5f,0).on);          // still standing
-        assert(!corpse_tilt(neck,feet,-2,0).on);                            // over an edge
+    for(unsigned turn=0;turn<16;turn++)for(unsigned way=0;way<4;way++){
+        // A body in any direction on real steps: 20 cm high, 30 cm deep.
+        float x=sinf(turn*.392699f),z=cosf(turn*.392699f),sx=way*.4f;
+        Point ground[18],flat[18];unsigned n=0;
+        for(unsigned i=0;i<6;i++)for(unsigned k=0;k<3;k++){
+            float along=-.4f+i*.32f,side=(k-1.f)*.22f;
+            Point p={x*along+z*side,0,z*along-x*side};flat[n]=p;
+            p.y=.2f*floorf((p.x+sx)/.3f);ground[n++]=p;
+        }
+        Point neck={x*.9f,.12f,z*.9f};
+        CorpseTilt t=corpse_tilt(neck,ground,n);assert(t.on);
+        float deepest=0,gap=1;
+        for(unsigned i=0;i<n;i++){
+            float across=(ground[i].x-t.x)*t.way_x+(ground[i].z-t.z)*t.way_z,floor=t.lift+across*tanf(t.angle);
+            deepest=fmaxf(deepest,ground[i].y-floor);gap=fminf(gap,floor-ground[i].y);
+        }
+        assert(deepest<.01f && gap<.01f && t.angle>.3f && t.angle<.75f); // rests on an edge, follows the 34 degrees
+        Point a=laid(&t,flat[0]),b=laid(&t,flat[17]);
+        assert(fabsf(hypotf(hypotf(a.x-b.x,a.z-b.z),a.y-b.y)-hypotf(flat[0].x-flat[17].x,flat[0].z-flat[17].z))<.001f); // turned, not stretched
+        assert(!corpse_tilt(neck,flat,n).on && !corpse_tilt((Point){0,1.45f,.05f},ground,n).on && !corpse_tilt(neck,ground,3).on);
     }
 }
 static void death_curves(void){
