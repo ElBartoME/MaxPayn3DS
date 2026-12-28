@@ -21,7 +21,7 @@ typedef struct {
     Combatant *combatants;
     const Combatant **by_actor;
     bool skip_death_view,can_use,dodge_immortal,dodge_pass_projectiles;
-    bool exits[DIRECTOR_EXITS],ai_exits[DIRECTOR_EXITS],controls,player_slow,collision_dirty,novel,finished,autosave,widescreen,failed,reload;
+    bool exits[DIRECTOR_EXITS],ai_exits[DIRECTOR_EXITS],view_exits[DIRECTOR_EXITS],controls,player_slow,collision_dirty,novel,finished,autosave,widescreen,failed,reload;
     uint16_t notes[DIRECTOR_NOTES],note_count,next_level,objective,camera;
     CameraPath path;
     float speed,speed_target,speed_remaining;
@@ -53,6 +53,8 @@ void director_motion_guard(DirectorMotionBlocked guard);
 typedef bool (*DirectorContactFrame)(unsigned from,unsigned to,Point point,Point *mapped);
 void director_contact_frame(DirectorContactFrame frame);
 bool director_camera_overlay(unsigned prop);
+// Which side of an opening can be seen through. Passage closes both sides.
+void director_open_views(void);
 bool director_lethal_contact(unsigned prop);
 void director_tick(float dt);
 void director_camera_tick(float real);

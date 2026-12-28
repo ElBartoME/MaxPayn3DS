@@ -225,6 +225,7 @@ static bool arms_push_sensor(const EntityDef *d,unsigned activate){
     return false;
 }
 static uint16_t lookup(uint16_t id);
+static void survey_exits(void);
 bool director_item_preview(unsigned item){
     if(item>=director.count || !(prog.def[item].flags&2) || director.state[item].enabled)return false;
     for(unsigned id=0;id<director.count;id++){
@@ -552,6 +553,7 @@ bool director_open(const char *stage,DirectorAction action,FILE *journal) {
     for(unsigned j=0;j<16;j++){char key[16];snprintf(key,sizeof key,"pose%u",j);prog.pose_key[j]=text_id(key);}
     prog.activator_name=text_id("activator");prog.activator=0;
     prog.signature=stage_signature();
+    survey_exits();director_open_views();
     director.journal=journal;prog.external=action;return true;
 fail:director_close();return false;
 }
@@ -918,6 +920,28 @@ static Affine compose_motion(const float parent[12],Affine local){
         v[0]=q.x;v[1]=q.y;v[2]=q.z;
     }
     return local;
+}
+enum { SIDE_CLOSES=1,SIDE_DOOR=2 };
+static uint8_t exit_sides[DIRECTOR_EXITS];
+// Every opening has one exit in each room. A script names the side it closes:
+// a window that is shut from inside still shows its room to a street camera.
+static void survey_exits(void){
+    memset(exit_sides,0,sizeof exit_sides);
+    for(unsigned i=0;i<prog.h.messages;i++){
+        const Message *m=prog.messages+i;
+        if(m->count<2 || strcmp(director_text(m->op),"gm_enableexit"))continue;
+        unsigned id=lookup(m->args[0]);
+        if(id>=director.count || prog.def[id].exit>=DIRECTOR_EXITS)continue;
+        bool opens=truth(director_text(m->args[1]));
+        exit_sides[prog.def[id].exit]|=opens?SIDE_DOOR:SIDE_CLOSES;
+        if(opens && prog.def[id].pair<DIRECTOR_EXITS)exit_sides[prog.def[id].pair]|=SIDE_DOOR;
+    }
+}
+void director_open_views(void){
+    // In play a closed door hides what lies behind it. Leave that room undrawn.
+    bool cut=!director.controls;
+    for(unsigned i=0;i<DIRECTOR_EXITS;i++)
+        director.view_exits[i]=director.exits[i] || (!(exit_sides[i]&SIDE_CLOSES) && (cut || !(exit_sides[i]&SIDE_DOOR)));
 }
 bool director_emitter_prop(unsigned entity,unsigned prop){
     if(!entity || entity>=director.count || prop>=CAMPAIGN_PROPS || (prog.def[entity].flags&4))return false;

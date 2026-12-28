@@ -191,7 +191,7 @@ bool particles_valid(void) {
 static float random_unit(void){seed=seed*1664525+1013904223;return (seed>>8)*(1.f/16777216.f);}
 static bool nearby(unsigned room) {
     for(unsigned view=campaign_first_view(room);view!=255;view=campaign_next_view(view))
-        if(campaign_view_enabled(view,director.exits))return true;
+        if(campaign_view_enabled(view,director.view_exits))return true;
     return false;
 }
 static Point cross(Point a,Point b){
@@ -334,7 +334,7 @@ static void field_shares(void){
         Point marker;director_pose(s.owner,&marker,NULL,NULL);
         float nearest=INFINITY;
         for(unsigned view=campaign_first_view(room);view!=255;view=campaign_next_view(view)){
-            if(!campaign_view_enabled(view,director.exits))continue;
+            if(!campaign_view_enabled(view,director.view_exits))continue;
             Player body={.position=marker};
             if(!campaign_placement(room,view,&body))continue;
             float x=body.position.x-player.x,y=body.position.y-player.y,z=body.position.z-player.z;
@@ -765,7 +765,7 @@ void particles_prepare(const Camera *c) {
         unsigned frame=tracks.frames?particle_frame(&tracks,p->variant,t):frames[t<1?(unsigned)(t*4):3];
         unsigned page=frame/64;
         for(unsigned portal=campaign_first_view(p->room);portal!=255 && n<LIMIT;portal=campaign_next_view(portal)){
-            if(!campaign_view_enabled(portal,director.exits))continue;
+            if(!campaign_view_enabled(portal,director.view_exits))continue;
             Player body={.position=p->pos};if(!campaign_placement(p->room,portal,&body))continue;
             Point o=body.position;
             float depth=(o.x-c->eye.x)*c->forward.x+(o.y-c->eye.y)*c->forward.y+(o.z-c->eye.z)*c->forward.z;

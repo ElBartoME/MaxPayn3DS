@@ -518,7 +518,7 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
     sky.r[0].w=sky.r[1].w=sky.r[2].w=0;
     C3D_Mtx sky_clip;
     Mtx_Multiply(&sky_clip,projection_eye,&sky);
-    if (!mission) campaign_draw(projection_location,&combined,&sky_clip,director.exits);
+    if (!mission) campaign_draw(projection_location,&combined,&sky_clip,director.view_exits);
     else {
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_location,&sky_clip);
         C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
@@ -549,7 +549,7 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
         while(portal!=255){
             Player placed=*body;unsigned body_view=portal;
             if(!mission){
-                if(!i && (!campaign_view_enabled(portal,director.exits) || !campaign_placement(director.state[0].room,portal,&placed))){
+                if(!i && (!campaign_view_enabled(portal,director.view_exits) || !campaign_placement(director.state[0].room,portal,&placed))){
                     portal=campaign_next_view(portal);continue;
                 }
                 body_view=campaign_body_view(portal,campaign_actor_feet(i),body->crouched);
@@ -593,7 +593,7 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
     if(!mission){campaign_stencil(0);C3D_TexEnvFunc(C3D_GetTexEnv(0),C3D_RGB,GPU_REPLACE);}
     C3D_CullFace(GPU_CULL_NONE);
     if(!mission){
-        campaign_queue_translucent(projection_location,&combined,director.exits);
+        campaign_queue_translucent(projection_location,&combined,director.view_exits);
         if(glow.count && campaign_first_view(campaign_room_id())==0 && campaign_visible_transform(0))
             alpha_submit(ALPHA_GLOW,&combined,0,&glow.binding,0,glow.count,&glow.mask,NULL,0);
         effects_queue(&combined,fx);particles_queue(&combined);

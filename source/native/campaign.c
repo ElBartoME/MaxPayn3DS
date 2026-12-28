@@ -485,10 +485,12 @@ static bool local_cast(const Player *player,const Camera *camera,const Point *su
     if(subject){pivot=*subject;follow=true;}
     // A DO camera retains its authored room while its animation can fly through
     // a portal. Resolve the eye from that camera's anchor, not Max's remote room.
-    if(!follow && !director.controls && director.camera<director.count){
+    bool scripted=!follow && !director.controls && director.camera<director.count;
+    if(scripted){
         pivot=director.def[director.camera].position;follow=true;
     }
-    campaign_camera_room(feet,pivot,camera,follow?director.exits:NULL);
+    director_open_views();
+    campaign_camera_room(feet,pivot,camera,!follow?NULL:scripted?director.view_exits:director.exits);
     campaign_update_moving_rooms();
     float slope=cast_slope(director.state[0].dead?1.f:presentation_value(presentation.fov));
     int8_t views[CAMPAIGN_VIEWS]={0};
@@ -499,7 +501,7 @@ static bool local_cast(const Player *player,const Camera *camera,const Point *su
         const char *model=director_text(def->model);
         if(!strcmp(model,"rat") || !strcmp(model,"invisible"))continue;
         for(unsigned portal=campaign_first_view(e->room);portal!=255;portal=campaign_next_view(portal)){
-            if(!campaign_view_enabled(portal,director.exits))continue;
+            if(!campaign_view_enabled(portal,director.view_exits))continue;
             Player body=actors[i].body;
             // The prologue nursery places the baby 15.5 cm above the bedding.
             if(!strcmp(model,"dead_baby") && !strcmp(director_text(def->name),"::babys_room::character 00"))
@@ -1435,7 +1437,7 @@ ActorLight campaign_model_light(unsigned slot){
 static void draw_item(unsigned room,Point pos,float yaw,float roll,float spin,const char *category,const char *name,
                       int uniform,const C3D_Mtx *combined,const MotionStyle *animal,const C3D_Mtx *orientation) {
     for(unsigned portal=campaign_first_view(room);portal!=255;portal=campaign_next_view(portal)){
-        if(!campaign_view_enabled(portal,director.exits) || !campaign_visible_transform(portal))continue;
+        if(!campaign_view_enabled(portal,director.view_exits) || !campaign_visible_transform(portal))continue;
         Player body={.position=pos,.yaw=yaw};
         if(!campaign_placement(room,portal,&body))continue;
         C3D_Mtx model=*combined;

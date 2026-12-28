@@ -237,6 +237,20 @@ static int cast_and_cameras(const char *stage){
     printf("CAST_CAMERAS\t%s\t%u\t%u\n",stage,cues,cameras);
     return 0;
 }
+static bool sees(unsigned exit,bool controls){
+    director.controls=controls;director_open_views();return director.view_exits[exit];
+}
+// A script closes the side of an opening it names. The other side still shows
+// the room behind it: always in a cutscene, in play only if it is no door.
+static int one_sided_exits(const char *stage){
+    if(strcmp(stage,"p1_l2-1") && strcmp(stage,"part1_level2"))return 0;
+    reset();
+    unsigned id=director_find("::finito::exit_to_street");if(id>=director.count)return 9;
+    unsigned near=prog.def[id].exit,far=prog.def[id].pair;
+    director.exits[near]=director.exits[far]=false;
+    bool right=!sees(near,false) && sees(far,false) && !sees(far,true);
+    reset();return right?0:9;
+}
 static bool begins_movie(const Event *e){
     for(unsigned j=e->first;j<e->first+e->count;j++){
         const Message *m=prog.messages+j;
@@ -387,5 +401,6 @@ int main(int argc,char **argv){
     base.director=director;memcpy(base.states,director.state,director.count*sizeof *base.states);
     memcpy(base.motion,motion,sizeof motion);memcpy(base.props,campaign_props,sizeof campaign_props);base.stamp=prog.stamp;
     int result=!strcmp(argv[3],"--cast")?cast_and_cameras(stage):!strcmp(argv[3],"--endpoints")?endpoints(stage):!strcmp(argv[3],"--boot")?boot(stage):chains(stage);
+    if(!result && !strcmp(argv[3],"--cast"))result=one_sided_exits(stage);
     free(visited_messages);free(base.states);free(agents);free(support);campaign_nav_close();campaign_bounds_close();director_close();return result;
 }
