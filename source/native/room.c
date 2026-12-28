@@ -623,6 +623,7 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
             C3D_Mtx model_view=combined;
             Mtx_Translate(&model_view,placed.position.x,placed.position.y,placed.position.z,true);
             Mtx_RotateY(&model_view,placed.yaw,true);
+            if(!mission)campaign_lay_down(i,&model_view);
             C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_location,&model_view);
             C3D_SetAttrInfo(&skin_attr);
             env=C3D_GetTexEnv(0);

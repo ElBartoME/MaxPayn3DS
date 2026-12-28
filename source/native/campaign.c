@@ -641,6 +641,7 @@ typedef struct {
     const char *weapon_effect[2]; // Runtime only; beyond the compatible save prefix.
     bool dodge_queued,corpse_checked;
     uint8_t death; // The death that gait[FALL] was chosen for.
+    CorpseTilt tilt;Player tilted;bool tilt_done;
 
 } MotionStyle;
 static MotionStyle *styles;
@@ -1398,6 +1399,35 @@ static void pause_frame(float dt,void *context){
         aiming_motion(k+1,actor_ids[k],&actors[actor_ids[k]].body,NULL);
     }
     room_render_campaign(pause->player,pause->animation,view,pause->effects,cast,count,inventory.equipped<0,dt<0?pause->zoom:1);
+}
+static bool lying_ground(unsigned room,const Player *body,Point at,float *height){
+    float c=cosf(body->yaw),s=sinf(body->yaw);
+    Point from={body->position.x+c*at.x+s*at.z,body->position.y+.9f,body->position.z-s*at.x+c*at.z};
+    Hit hit;int prop;
+    if(!campaign_support_trace(room,from,2.1f,&hit,&prop))return false;
+    *height=hit.point.y-body->position.y;return true;
+}
+static void tilt_corpse(unsigned id,const Player *body,const Animation *a){
+    const EntityState *e=director.state+id;MotionStyle *s=styles+id;
+    if(!e->dead || e->custom_pose || !s->ready || a->gait!=FALL || visuals[id].jump.airborne){s->tilt=(CorpseTilt){0};s->tilt_done=false;return;}
+    if(s->tilt_done && !memcmp(&s->tilted.position,&body->position,sizeof(Point)) && s->tilted.yaw==body->yaw)return;
+    const Player origin={0};Point neck,left,right,axes[3];float upper,lower;
+    CorpseTilt t={0};
+    if(actor_projectile_frame(&origin,a,"neck",&neck,axes) && actor_projectile_frame(&origin,a,"foot-l",&left,axes) &&
+       actor_projectile_frame(&origin,a,"foot-r",&right,axes)){
+        Point feet={(left.x+right.x)*.5f,0,(left.z+right.z)*.5f};
+        if(lying_ground(e->room,body,neck,&upper) && lying_ground(e->room,body,feet,&lower))t=corpse_tilt(neck,feet,upper,lower);
+    }
+    s->tilt=t;s->tilted=*body;
+    s->tilt_done=a->gait_time>pose_bank_duration(s->gait[FALL])+.1f;
+}
+void campaign_lay_down(unsigned slot,C3D_Mtx *model){
+    const CorpseTilt *t=&styles[slot?actor_ids[slot-1]:0].tilt;
+    if(!t->on)return;
+    float m[3][4];corpse_tilt_rows(t,m);
+    C3D_Mtx turn;Mtx_Identity(&turn);
+    for(unsigned i=0;i<3;i++)turn.r[i]=FVec4_New(m[i][0],m[i][1],m[i][2],m[i][3]);
+    Mtx_Multiply(model,model,&turn);
 }
 Point campaign_actor_feet(unsigned slot){return director.state[slot?actor_ids[slot-1]:0].position;}
 bool campaign_actor_grounded_room(unsigned slot){
@@ -2813,6 +2843,8 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             }
             player_listener(campaign_room_id(),&p);
             used_object=director_player_move(&p,campaign_room_id(),down&KEY_A,touch.panel);
+            if(log_file && (down&KEY_A))fprintf(log_file,"USE room=%u at=%.2f,%.2f,%.2f done=%u novel=%u notes=%u\n",
+                campaign_room_id(),p.position.x,p.position.y,p.position.z,used_object,director.novel,director.note_count);
             if(landed && player->room==campaign_room_id() && player->position.x==p.position.x &&
                player->position.y==p.position.y && player->position.z==p.position.z){
                 // A scripted contact volume can remove its own collision as Max
@@ -3014,7 +3046,9 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             actor_motion(k+1,s->render_gait,s->render_time,s->render_action,s->render_overlay,s->whole,s->gun<0,pose_bank_two_handed_bones(s->gun<0?"empty":guns[s->gun].id),s->exchange_weight,dt);
             actor_set_timeline(k+1,&s->timeline);
         aiming_motion(k+1,actor_ids[k],&actors[actor_ids[k]].body,NULL);
+            tilt_corpse(actor_ids[k],&actors[actor_ids[k]].body,&render[k].animation);
         }
+        tilt_corpse(0,&p,&anim);
         bool ready=gun>=0 && gun==styles[0].gun && !styles[0].holstering && !styles[0].drawing;
         bool can_act=player_input && director.controls && !death_view && !player->dead;
         bool trigger=ready && can_act && (anim.action==IDLE || anim.action==FIRE) &&

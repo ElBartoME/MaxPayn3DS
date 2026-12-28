@@ -259,6 +259,28 @@ static void retail_pickup(const char *type,const char *air_mesh,const char *item
     assert(!strcmp(combat_mesh(p,&pickup),item) && pickup && combat_drop_grant(p,true));
     wall_x=0;ground=false;
 }
+static Point laid(const CorpseTilt *t,Point p){
+    float m[3][4];corpse_tilt_rows(t,m);
+    return (Point){m[0][0]*p.x+m[0][1]*p.y+m[0][2]*p.z+m[0][3],m[1][0]*p.x+m[1][1]*p.y+m[1][2]*p.z+m[1][3],
+                   m[2][0]*p.x+m[2][1]*p.y+m[2][2]*p.z+m[2][3]};
+}
+static void bodies_on_stairs(void){
+    for(unsigned turn=0;turn<8;turn++)for(int side=-1;side<=1;side+=2){
+        float x=sinf(turn*.785398f),z=cosf(turn*.785398f);
+        Point neck={-1.2f*x,.12f,-1.2f*z},feet={.3f*x,0,.3f*z};
+        // The head 90 cm above or below the feet, 1.5 m along the stairs.
+        CorpseTilt t=corpse_tilt(neck,feet,side*.72f,-side*.18f);
+        assert(t.on);
+        Point a=laid(&t,(Point){neck.x,0,neck.z}),b=laid(&t,feet);
+        assert(fabsf(b.y+side*.18f)<.001f && fabsf(b.x-feet.x)<.001f && fabsf(b.z-feet.z)<.001f);
+        assert(fabsf((a.y-b.y)/hypotf(a.x-b.x,a.z-b.z)-side*.6f)<.001f);
+        assert(fabsf(hypotf(hypotf(a.x-b.x,a.z-b.z),a.y-b.y)-1.5f)<.001f); // turned, not stretched
+        Point up=laid(&t,(Point){feet.x,1,feet.z});assert(up.y-b.y>.8f);
+        assert(!corpse_tilt(neck,feet,0,0).on);                             // flat floor
+        assert(!corpse_tilt((Point){0,1.45f,.05f},feet,.5f,0).on);          // still standing
+        assert(!corpse_tilt(neck,feet,-2,0).on);                            // over an edge
+    }
+}
 static void death_curves(void){
     // Any frame rate adds up to the same distance, away from the way the body faces.
     for(unsigned hz=20;hz<=60;hz+=20){
@@ -308,7 +330,7 @@ static void death_causes(void){
     ground=blast_passable=false;
 }
 int main(int argc,char **argv){
-    death_curves();
+    death_curves();bodies_on_stairs();
     // Retail heavy impact fragments use gravity 2 and an initial upward drift
     // of 3.5. They must turn downward within their visible lifetime; smoke's
     // negative gravity remains buoyant. Previously gravity was 9.81x too weak.

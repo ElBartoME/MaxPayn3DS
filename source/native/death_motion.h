@@ -41,4 +41,28 @@ static inline Point death_travel(const char *name,float seconds,float distance,f
     }
     return (Point){0};
 }
+/* A body on stairs or a slope. The original traces the floor below the neck and
+   the lower legs of the dead and turns the whole body until its length follows
+   both points. All values are in the frame of the body. */
+typedef struct {bool on;float x,z,way_x,way_z,angle,lift;} CorpseTilt;
+static inline CorpseTilt corpse_tilt(Point neck,Point feet,float neck_ground,float feet_ground){
+    CorpseTilt t={.x=feet.x,.z=feet.z};
+    float x=neck.x-feet.x,z=neck.z-feet.z,length=hypotf(x,z);
+    // Upright until the upper body comes down. No turn is too steep to lie on.
+    float lying=fminf(1,fmaxf(0,(1.1f-neck.y)/.8f));
+    if(length<.3f || lying<=0 || fabsf(neck_ground-feet_ground)>length)return t;
+    t.angle=atan2f(neck_ground-feet_ground,length)*lying;t.lift=feet_ground*lying;
+    t.way_x=x/length;t.way_z=z/length;
+    t.on=fabsf(t.angle)>.01f || fabsf(t.lift)>.01f;
+    return t;
+}
+static inline void corpse_tilt_rows(const CorpseTilt *t,float m[3][4]){
+    float c=cosf(t->angle),s=sinf(t->angle),x=t->way_x,z=t->way_z;
+    const float r[3][3]={{c*x*x+z*z,-s*x,(c-1)*x*z},{s*x,c,s*z},{(c-1)*x*z,-s*z,c*z*z+x*x}};
+    const float to[3]={t->x,t->lift,t->z};
+    for(unsigned i=0;i<3;i++){
+        for(unsigned k=0;k<3;k++)m[i][k]=r[i][k];
+        m[i][3]=to[i]-r[i][0]*t->x-r[i][2]*t->z;
+    }
+}
 #endif
