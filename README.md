@@ -1,6 +1,6 @@
 # MaxPayn3DS
 
-**MaxPayn3DS** is a fan-made native Max Payne port for **Old 3DS and New 3DS**, playable from the HOME Menu or the Homebrew Launcher. You need your own supported Xbox copy.
+**MaxPayn3DS** is a fan-made native Max Payne port for **Old 3DS and New 3DS**, playable from the HOME Menu or the Homebrew Launcher. You need your own copy of the Windows or Xbox version.
 
 **0.4.6** fixes a progression blocker in the Ragna Rock boss fight and adds local lighting from gunfire, fire and explosions on New 3DS. [Full changelog](CHANGELOG.md) · [Graphics roadmap](docs/graphics-roadmap.md)
 
@@ -8,7 +8,7 @@
 
 ![MaxPayn3DS — a comic portrait of Max beside subway and shoot-dodge gameplay screenshots](docs/maxpayn3ds-poster.png)
 
-This project is intended for personal use with data from your own copy of Max Payne for Xbox. Build locally from your original Xbox disc image. Keep the resulting game data and 3DSX for your own use.
+This project is intended for personal use with data from your own copy of Max Payne for Windows or Xbox. Build locally from your installed Windows game folder or your original Xbox disc image. Keep the resulting game data and 3DSX for your own use.
 
 ## How it plays
 
@@ -78,7 +78,8 @@ same **complete, self-contained 3DSX** used by previous releases. No separate
 game-data file is installed on the console.
 
 1. [Download the current project ZIP](https://github.com/regularfoot/MaxPayn3DS/archive/refs/heads/main.zip) and **extract the entire folder**.
-2. Put one uncompressed original Xbox image (**.iso**, **.xiso** or **.mdf**) beside the launchers. Any filename works. If several images are present, name just one `max_payne.iso`, `max_payne.xiso` or `max_payne.mdf` to select it. PC/Steam and PlayStation images are not supported.
+2. **Windows version:** put your installed `Max Payne` folder (with `maxpayne.exe` and the `x_*.ras` files) beside the launchers. It is only read, never changed. Copies whose `maxpayne.exe` is encrypted by a store cannot be read.
+   **Xbox version:** put one uncompressed original Xbox image (**.iso**, **.xiso** or **.mdf**) beside the launchers. Any filename works. If several images are present, name just one `max_payne.iso`, `max_payne.xiso` or `max_payne.mdf` to select it. PlayStation images are not supported.
 3. Double-click **`Install-Windows.bat`** on 64-bit Windows, or **`Install-macOS.command`** on macOS (Intel or Apple Silicon).
 4. Wait for **Ready!** First launch downloads tools; disc conversion can take a while. It needs an internet connection and at least 12 GiB free space. If interrupted, rerun the same launcher to resume completed conversion steps.
 5. Copy the **`3ds` folder inside `installed`** to the **root of your SD card**. Keep your saves and settings. Launch through HBL or follow the HOME Menu instructions below.

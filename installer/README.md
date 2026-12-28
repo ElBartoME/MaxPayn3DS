@@ -1,8 +1,9 @@
 # Click-to-build tools
 
 Double-click `Install-Windows.bat` (64-bit Windows) or `Install-macOS.command`
-(Intel or Apple Silicon). Extract the entire project ZIP first and place one original Xbox
-image (.iso, .xiso or .mdf) beside the launchers. The filename can vary.
+(Intel or Apple Silicon). Extract the entire project ZIP first and place your
+installed Max Payne folder (Windows version) or one original Xbox image (.iso, .xiso
+or .mdf) beside the launchers. The name can vary. If both are there, the folder is used.
 
 The result is the usual complete `installed/3ds/maxpayne/maxpayne.3dsx`, with
 all game resources embedded, plus `maxpayne.smdh` and `MaxPayn3DS-Mini.cia`. Copy the `3ds` folder inside
@@ -46,7 +47,7 @@ make installer-code
 ```
 
 Both launchers accept `--check-tools` to test their private tools without a disc.
-Advanced users may pass `--image /path/to/disc.iso`, `--disc /path/to/extracted`,
+Advanced users may pass `--image /path/to/disc.iso`, `--disc /path/to/folder-or-extracted-disc`,
 or `--language en` / `--language ru`. Conversion steps are recorded privately;
 rerunning after an interruption resumes completed steps. Errors are recorded
 in `.installer/install.log`. The two reference Xbox revisions are listed in the
