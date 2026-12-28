@@ -966,7 +966,7 @@ static void flush_skin(const SkinJob *job){
 // work through what is left until actor_finish() returns.
 static struct {
     Thread thread;LightLock lock;LightEvent wake,idle;
-    SkinJob jobs[CAST_SLOTS+2];unsigned count,taken;
+    SkinJob jobs[CAST_SLOTS+3];unsigned count,taken;
     Point *posed;uint32_t *colors;unsigned points; // The worker's own scratch.
     unsigned fpscr;bool stop;
 } skinner;
@@ -1000,7 +1000,7 @@ static void open_skinner(void){
     LightLock_Init(&skinner.lock);LightEvent_Init(&skinner.wake,RESET_ONESHOT);LightEvent_Init(&skinner.idle,RESET_STICKY);
     LightEvent_Signal(&skinner.idle);skinner.fpscr=__builtin_arm_get_fpscr();
     // Without the core, or the right to use it, everything stays on this one.
-    skinner.thread=threadCreate(skin_worker,NULL,8*1024,0x30,2,false);
+    skinner.thread=threadCreate(skin_worker,NULL,16*1024,0x30,2,false);
 }
 bool actor_second_core(void){return skinner.thread!=NULL;}
 static void push_job(const SkinJob *job){

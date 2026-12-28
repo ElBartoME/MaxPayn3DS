@@ -1879,19 +1879,28 @@ static void simulate_actors(Player *p,float dt) {
     (void)p;
 }
 static bool hud_loading;
-static void hud(bool reloading) {
-    hud_loading=reloading;
-    char message[sizeof journal_state.caption]="";
+static struct {bool reloading,caption;char message[sizeof journal_state.caption],task[483];} hud_text;
+static void hud_draw(void);
+// Reads the texts. False: the caption alone is on the screen already.
+static bool hud_begin(bool reloading) {
+    hud_loading=hud_text.reloading=reloading;
+    char *message=hud_text.message;message[0]=0;
     if(journal_state.seconds>0 && (journal_state.always || ui_settings.tips))
-        localization_read(journal_state.caption,message,sizeof message);
-    bool caption=message[0]!=0;
+        localization_read(journal_state.caption,message,sizeof hud_text.message);
+    hud_text.caption=message[0]!=0;hud_dirty=false;
     if(presentation_value(presentation.visibility)<.5f && !director.state[0].dead) {
-        ui_caption(chapter,message);hud_dirty=false;return;
+        ui_caption(chapter,message);return false;
     }
+    objective_text(hud_text.task);
+    ui_begin_update();return true;
+}
+// Only composes the picture, so the second core can do it while the frame is
+// drawn: nothing it reads changes then.
+static void hud_draw(void) {
+    const char *message=hud_text.message,*task=hud_text.task;
+    bool caption=hud_text.caption,reloading=hud_text.reloading;
     int gun=inventory.equipped;
     Stock s=gun<0?(Stock){0}:inventory.stock[gun];
-    char task[483];objective_text(task);
-    ui_begin_update();
     ui_hud(chapter,director.state[0].dead?MP_TEXT("A   Продолжить","A   Continue"):caption?message:task,gun>=0?guns[gun].title:NULL,
            (unsigned)fmaxf(0,ceilf(director.state[0].hp*100/maximum_health())),inventory.pills,gun<0?-1:(int)guns[gun].pose,
            s.rounds,gun<0?0:ammo_pool(gun)->reserve,reloading,gun==SNIPER?inventory.zoom:0,gun>=0,0,0,caption && journal_state.always);
@@ -1903,8 +1912,9 @@ static void hud(bool reloading) {
         owned|=1u<<i;if(inventory.stock[i].rounds || !guns[i].capacity || spare_rounds(i))loaded|=1u<<i;
     }
     ui_weapon_palette(owned,loaded,inventory.equipped);
-    ui_end_update();
-    hud_dirty=false;
+}
+static void hud(bool reloading) {
+    if(hud_begin(reloading)){hud_draw();ui_end_update();}
 }
 enum { SAVE_TEXT_KEYS=13, SAVE_AIR_MOTION=14 };
 _Static_assert(offsetof(ActorExtra,jump)==32,"version 7 NPC state layout");
@@ -3002,10 +3012,15 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
             char name[64];footstep_name(name,contact!=0,material);
             bank_sound(0,"characters",name);
         }
-        if(hud_dirty || hud_loading!=(anim.action==RELOAD)) hud(anim.action==RELOAD);
+        // The one composed during the last frame. Right after that frame the bottom
+        // screen could still be waiting for its previous picture.
+        ui_show_update();
+        bool new_hud=(hud_dirty || hud_loading!=(anim.action==RELOAD)) && hud_begin(anim.action==RELOAD);
+        if(new_hud)room_meanwhile(hud_draw);
         u64 draw_start=svcGetSystemTick();
         rendered_zoom=view_zoom;
         room_render_campaign(&p,&anim,&camera,&fx,render,count,gun<0,rendered_zoom);
+        if(new_hud)ui_defer_update();
         if(log_file && director.controls && !player->dead){
             u64 end=svcGetSystemTick(),ticks=end-frame_start;
             unsigned room=campaign_room_id();
