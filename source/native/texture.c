@@ -139,6 +139,15 @@ bool native_texture_upgrade(FILE *file,C3D_Tex *tex,size_t bytes){
     return ok;
 }
 
+// Blending two mip levels halves the texture rate. With two eyes to fill, that
+// alone took large rooms from 11 to 22 ms of GPU time on a New 3DS.
+static bool blend_mips=true;
+void native_texture_blend_mips(bool blend){blend_mips=blend;}
+void native_texture_bind(int unit,C3D_Tex *tex){
+    if(tex && tex->maxLevel)C3D_TexSetFilterMipmap(tex,blend_mips?GPU_LINEAR:GPU_NEAREST);
+    C3D_TexBind(unit,tex);
+}
+
 // MAX5 cast files embed their weapon textures. Reuse a resident material
 // only when its sampler, dimensions and every authored mip match.
 bool native_texture_read_or_share(FILE *file,C3D_Tex *tex,const C3D_Tex *candidate,bool *shared){
