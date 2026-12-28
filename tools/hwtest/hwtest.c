@@ -36,6 +36,7 @@ static struct {
 	int slot;
 	bool in_menu, in_campaign, movies, comics, god;
 	float hp, slider;
+	bool turn, move; float yaw; Point to; // "yaw" / "place", applied where the game takes over its player for a frame
 	bool linked, drew;
 	u64 last;
 	// "mark" ... "report"
@@ -224,8 +225,9 @@ static void command(const char *line) { // sets t.step when it takes time
 	else if (sscanf(line, "load %d", &x) == 1) { begin("(save)", x); return; }
 	else if (!strncmp(line, "waitctl", 7)) { t.left = WAIT_FRAMES; sscanf(line, "waitctl %d", &t.left); t.step = WAIT_CONTROLS; return; }
 	else if (sscanf(line, "god %d", &x) == 1) { t.god = x; t.hp = playing() ? director.state[0].hp : 0; return; }
-	else if (sscanf(line, "place %f %f %f", &u, &v, &w) == 3) { if (playing()) { director.state[0].position.x = u; director.state[0].position.y = v; director.state[0].position.z = w; } return; }
-	else if (sscanf(line, "yaw %f", &u) == 1) { if (playing()) director.state[0].yaw = u; return; }
+	else if (sscanf(line, "place %f %f %f", &u, &v, &w) == 3) { t.to = (Point){u, v, w}; t.move = true; return; }
+	else if (sscanf(line, "yaw %f", &u) == 1) { t.yaw = u; t.turn = true; return; }
+	else if (sscanf(line, "seed %d", &x) == 1) { srand((unsigned)x); return; }
 	else if (sscanf(line, "slider %d", &x) == 1) { t.slider = x < 0 ? -1.f : x / 100.f; return; }
 	else if (sscanf(line, "pc %d", &x) == 1) { pc_files = x; say("hwtest: PC files %s", x ? "on" : "off"); return; }
 	else if (sscanf(line, "arrive %63s %31s", a, key) == 2) {
@@ -275,6 +277,8 @@ bool __wrap_aptMainLoop(void) {
 	hwtFrameDone();
 	if (!hwtFrame()) return false;
 	if (t.god && playing() && !director.state[0].dead) { if (director.state[0].hp > t.hp) t.hp = director.state[0].hp; director.state[0].hp = t.hp; }
+	if (playing() && t.turn) { director.state[0].yaw = t.yaw; t.turn = false; }
+	if (playing() && t.move) { director.state[0].position = t.to; t.move = false; }
 	if (!__real_aptMainLoop()) return false;
 	return !(t.pending && (t.in_menu || t.in_campaign)); // unwinds to the title menu, which starts the asked stage
 }
