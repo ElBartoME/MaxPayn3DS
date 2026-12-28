@@ -1,6 +1,7 @@
 #include "item_mesh.h"
 #include "campaign_file.h"
 #include "texture.h"
+#include "mesh_order.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -16,6 +17,7 @@ typedef struct {
     Point projectile_offset;char muzzle_effect[64];
     char file[96];C3D_Tex textures[MATERIALS];unsigned counts[MATERIALS],loaded;
     C3D_BufInfo binding;Vertex *vertices;
+    uint16_t *indices; // Behind the vertices, in the same allocation. NULL: plain triangles.
     Point low,high;
 } Model;
 static Model models[MODELS];
@@ -121,6 +123,37 @@ static bool read_motion(Model *m,const char *name,unsigned total) {
     }
     ok=ok && vertices==total && fgetc(f)==EOF;fclose(f);return ok;
 }
+// Shares the corners within each draw call and orders its triangles for the
+// GPU's vertex cache. Without the memory for it the model stays as it was read.
+static void index_model(Model *m,unsigned total){
+    unsigned slots=64,used=0,first=0;while(slots<2*total)slots*=2;
+    if(total>=UINT16_MAX)return;
+    uint16_t *table=malloc(slots*sizeof *table),*list=malloc(total*sizeof *list);
+    Vertex *shared=malloc(total*sizeof *shared);
+    bool ok=table && list && shared;
+    unsigned calls=m->runs?m->run_count:m->loaded;
+    for(unsigned i=0;ok && i<calls;i++){
+        unsigned n=m->runs?m->runs[i].count:m->counts[i];
+        unsigned t=m->runs?m->runs[i].material&~RUN_CULL_BACK_FACES:i;
+        mesh_share(shared,sizeof *shared,&used,m->vertices+first,n,list+first,table,slots);
+        GPU_TEXCOLOR format=m->textures[t].fmt;
+        if(format!=GPU_RGBA4 && format!=GPU_RGBA8)mesh_order(list+first,n);
+        first+=n;
+    }
+    Vertex *fitted=ok?linearAlloc(used*sizeof *fitted+total*sizeof *list):NULL;
+    if(fitted){
+        memcpy(fitted,shared,used*sizeof *fitted);
+        m->indices=(uint16_t*)(fitted+used);memcpy(m->indices,list,total*sizeof *list);
+        linearFree(m->vertices);m->vertices=fitted;
+        GSPGPU_FlushDataCache(fitted,used*sizeof *fitted+total*sizeof *list);
+        BufInfo_Init(&m->binding);BufInfo_Add(&m->binding,fitted,sizeof(Vertex),2,0x10);
+    }
+    free(table);free(list);free(shared);
+}
+static void draw_triangles(const Model *m,unsigned first,unsigned count){
+    if(m->indices)C3D_DrawElements(GPU_TRIANGLES,count,C3D_UNSIGNED_SHORT,m->indices+first);
+    else C3D_DrawArrays(GPU_TRIANGLES,first,count);
+}
 bool item_mesh_load(const char *category,const char *name) {
     char path[96];
     if(snprintf(path,sizeof path,"%s/%s.mesh",category,name)>=(int)sizeof path) return false;
@@ -155,6 +188,7 @@ bool item_mesh_load(const char *category,const char *name) {
         model->low=(Point){fminf(model->low.x,p.x),fminf(model->low.y,p.y),fminf(model->low.z,p.z)};
         model->high=(Point){fmaxf(model->high.x,p.x),fmaxf(model->high.y,p.y),fmaxf(model->high.z,p.z)};
     }
+    if(strcmp(path,"cast/rat.mesh"))index_model(model,total);
     strcpy(model->file,path);model_count++;return true;
 }
 // Rooms in view hold many objects beside and behind the camera.
@@ -176,7 +210,7 @@ void item_mesh_draw(const char *category,const char *name,int uniform,const C3D_
     C3D_SetBufInfo(&m->binding);
     unsigned first=0;
     for(unsigned i=0;i<m->loaded;i++) {
-        native_texture_bind(0,m->textures+i);C3D_DrawArrays(GPU_TRIANGLES,first,m->counts[i]);first+=m->counts[i];
+        native_texture_bind(0,m->textures+i);draw_triangles(m,first,m->counts[i]);first+=m->counts[i];
     }
 }
 
@@ -221,7 +255,7 @@ void item_weapon_draw(const char *name,int uniform,const C3D_Mtx *hand,unsigned 
         Mtx_Multiply(&world,hand,&pose);C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,uniform,&world);
         C3D_CullFace(run.material&RUN_CULL_BACK_FACES?GPU_CULL_FRONT_CCW:GPU_CULL_NONE);
         native_texture_bind(0,m->textures+(run.material&~RUN_CULL_BACK_FACES));
-        C3D_DrawArrays(GPU_TRIANGLES,first,run.count);first+=run.count;
+        draw_triangles(m,first,run.count);first+=run.count;
     }
 }
 const char *item_weapon_effect(const char *name,Point *offset){

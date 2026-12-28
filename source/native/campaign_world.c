@@ -1,6 +1,7 @@
 #include "campaign_file.h"
 #include "alpha_pass.h"
 #include "campaign_world.h"
+#include "mesh_order.h"
 #include "campaign_bounds.h"
 #include "campaign_combat.h"
 #include "scene.h"
@@ -345,16 +346,9 @@ static bool index_mesh(Mesh *m){
             memmove(m->vertices+used,from,b->count*sizeof(Vertex));
             m->starts[i]=used;used+=b->count;continue;
         }
-        memset(table,255,slots*sizeof *table);m->starts[i]=INDEXED|listed;
-        for(unsigned j=0;j<b->count;j++){
-            Vertex v=from[j];uint32_t word[sizeof v/4],hash=2166136261u;
-            memcpy(word,&v,sizeof v);
-            for(unsigned k=0;k<sizeof v/4;k++)hash=(hash^word[k]^(word[k]>>15))*16777619u;
-            unsigned slot=(hash^(hash>>16))&(slots-1);
-            while(table[slot]!=UINT16_MAX && memcmp(m->vertices+table[slot],&v,sizeof v))slot=(slot+1)&(slots-1);
-            if(table[slot]==UINT16_MAX){table[slot]=used;m->vertices[used++]=v;}
-            list[listed++]=table[slot];
-        }
+        m->starts[i]=INDEXED|listed;
+        mesh_share(m->vertices,sizeof(Vertex),&used,from,b->count,list+listed,table,slots);
+        listed+=b->count;
     }
     free(table);
     Vertex *fitted=native_asset_alloc(used*sizeof(Vertex)+listed*sizeof *list+15);
