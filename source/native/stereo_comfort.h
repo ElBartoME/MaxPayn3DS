@@ -33,6 +33,19 @@ static inline StereoDepth stereo_fit(float nearest,float farthest,float face){
     s.screen=fminf(b+STEREO_IN/k,fmaxf(fmaxf(a-STEREO_OUT/k,c-STEREO_FACE/k),s.screen));
     return s;
 }
+// Goes from one depth to another. Something at the edge of the picture that
+// comes or goes must not make everything else jump: only a shot that breaks
+// the limits is corrected fast. Parallax is linear in eyes and eyes * screen,
+// so every step between two settings that keep the limits keeps them too.
+static inline void stereo_follow(StereoDepth *now,StereoDepth goal,float nearest,float farthest,float face,float dt,bool *opening){
+    float over=fmaxf(-STEREO_OUT-stereo_pixels(*now,nearest),stereo_pixels(*now,farthest)-STEREO_IN);
+    if(face>0)over=fmaxf(over,-STEREO_FACE-stereo_pixels(*now,face));
+    float k=1-expf(-dt*fmaxf(*opening?5.f:.7f,fminf(9.f,6*over)));
+    float eyes=now->eyes+(goal.eyes-now->eyes)*k;
+    float shift=now->eyes*now->screen+(goal.eyes*goal.screen-now->eyes*now->screen)*k;
+    if(eyes>1e-4f)*now=(StereoDepth){eyes,shift/eyes};
+    if(now->eyes>goal.eyes*.95f)*opening=false;
+}
 static int stereo_nearer(const void *a,const void *b){
     float x=*(const float *)a,y=*(const float *)b;return (x>y)-(x<y);
 }
