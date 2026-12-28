@@ -13,6 +13,7 @@
 #include "../../source/native/campaign.h"
 #include "../../source/native/campaign_world.h"
 #include "../../source/native/director.h"
+#include "../../source/native/game_rules.h"
 #include "../../source/native/pose_bank.h"
 #include "../../source/native/render.h"
 #include "../../source/native/ui.h"
@@ -211,6 +212,91 @@ static void fight(int n) {
 	say("FIGHT brought=%d", brought);
 }
 
+// "duel <gun round> <metres>": put a living enemy of this level in front of Max and fire 500 rounds at the chest.
+#include "../../source/native/campaign_combat.h"
+static void duel(const char *round, float far) {
+	static Effects fx;
+	if (!playing()) return;
+	const EntityState *p = director.state;
+	for (unsigned i = 1; i < director.count; i++) {
+		EntityState *e = director.state + i;
+		if (!(director.def[i].flags & 4) || !e->enabled || e->dead || e->room != p->room) continue;
+		const EntityState was = *e;
+		// Towards the farthest wall, so that nothing but the spread decides.
+		float open = 0, yaw = 0;
+		for (int k = 0; k < 32; k++) {
+			const Point from = {p->position.x, p->position.y + 1.18f, p->position.z}, to = {sinf(k * .19635f), 0, cosf(k * .19635f)};
+			Hit wall; int prop; float free = 60;
+			if (campaign_ray_projectile(p->room, from, to, 60, false, &wall, &prop)) free = hypotf(wall.point.x - from.x, wall.point.z - from.z);
+			if (free > open) { open = free; yaw = k * .19635f; }
+		}
+		const float s = sinf(yaw), c = cosf(yaw);
+		Camera cam = {.eye = p->position, .forward = {s, 0, c}, .right = {c, 0, -s}, .up = {0, 1, 0}};
+		cam.eye.y += 1.18f;
+		Point muzzle = cam.eye; muzzle.x += .5f * s; muzzle.z += .5f * c;
+		e->position = p->position; e->position.x += far * s; e->position.z += far * c; e->pass_projectiles = false;
+		unsigned hits = 0, head = 0, legs = 0; float taken = 0;
+		const float scale = game_tuning()->enemy_health;
+		static bool passed[4096];
+		for (unsigned k = 1; k < director.count && k < 4096; k++) if (k != i) { passed[k] = director.state[k].pass_projectiles; director.state[k].pass_projectiles = true; }
+		combat_slow_rounds(false); // rounds that fly are counted by nobody here; the game sets this every frame
+		for (unsigned k = 0; k < 500; k++) {
+			e->hp = 1000; combat_hitscan(0, p->room, &cam, cam.eye, muzzle, 1, 5, 100, round, &fx);
+			const float d = (1000 - e->hp) * scale;
+			if (d > .1f) { hits++; taken += d; head += d > 20; legs += d < 4; }
+		}
+		*e = was;
+		for (unsigned k = 1; k < director.count && k < 4096; k++) if (k != i) director.state[k].pass_projectiles = passed[k];
+		say("DUEL %s %.0f m: %u of 500 hit, head %u, legs %u, damage per round %.2f, tier %ld enemy health x%.2f, wall at %.1f m, speed %.2f", round, far, hits, head, legs, taken / 500, (long)game_run.tier, scale, open, director.speed);
+		return;
+	}
+	say("DUEL nobody here");
+}
+
+// "give <weapon>", then "range <metres>": an enemy of this level that far from Max, who looks a little past it. Fire with
+// the game's own button; "tally" says how many of Max's rounds took health from that enemy.
+static DirectorAction act;
+static struct { unsigned foe, rounds, hits, crouched; float damage, off; } tally;
+static void give(const char *weapon) { const char *const args[] = {weapon, "1"}; if (playing() && act) act(0, "c_pickupweapon", args, 2); }
+static void range(float far) {
+	if (!playing()) return;
+	const EntityState *p = director.state;
+	memset(&tally, 0, sizeof tally);
+	float open = 0, yaw = 0;
+	for (int k = 0; k < 32; k++) {
+		const Point from = {p->position.x, p->position.y + 1.18f, p->position.z}, to = {sinf(k * .19635f), 0, cosf(k * .19635f)};
+		Hit wall; int prop; float free = 60;
+		if (campaign_ray_projectile(p->room, from, to, 60, true, &wall, &prop)) free = hypotf(wall.point.x - from.x, wall.point.z - from.z);
+		if (free > open) { open = free; yaw = k * .19635f; }
+	}
+	for (unsigned i = 1; i < director.count; i++) {
+		EntityState *e = director.state + i;
+		if (!(director.def[i].flags & 4) || !e->enabled || e->dead || e->room != p->room) continue;
+		if (tally.foe) { e->pass_projectiles = true; continue; }
+		tally.foe = i;
+		e->position = p->position; e->position.x += far * sinf(yaw); e->position.z += far * cosf(yaw); e->yaw = yaw + 3.14159f;
+		e->pass_projectiles = false; e->activated = e->hostile = true; e->target = DIRECTOR_NONE; e->aim = 0; e->hp = 1000;
+	}
+	t.yaw = yaw + .08f; t.turn = true;
+	say("RANGE %.0f m, wall at %.1f m, foe %u %s with %s", far, open, tally.foe, director_text(director.def[tally.foe].model), director_text(director.state[tally.foe].weapon));
+}
+void __real_combat_hitscan(unsigned owner, unsigned room, const Camera *camera, Point shoulder, Point muzzle, unsigned pellets, float damage, float range, const char *round, Effects *effects);
+void __wrap_combat_hitscan(unsigned owner, unsigned room, const Camera *camera, Point shoulder, Point muzzle, unsigned pellets, float damage, float range, const char *round, Effects *effects) {
+	EntityState *e = !owner && tally.foe ? director.state + tally.foe : NULL;
+	const float before = e ? e->hp : 0;
+	__real_combat_hitscan(owner, room, camera, shoulder, muzzle, pellets, damage, range, round, effects);
+	if (!e) return;
+	const bool low = campaign_actor_crouched(tally.foe);
+	const Point to = {e->position.x - camera->eye.x, e->position.y + (low ? .8f : 1.18f) - camera->eye.y, e->position.z - camera->eye.z};
+	const float n = sqrtf(to.x * to.x + to.y * to.y + to.z * to.z), d = (to.x * camera->forward.x + to.y * camera->forward.y + to.z * camera->forward.z) / n;
+	const float off = n * sqrtf(fmaxf(0, 1 - d * d));
+	tally.rounds++; tally.hits += e->hp < before; tally.damage += (before - e->hp) * game_tuning()->enemy_health; tally.off += off; tally.crouched += low;
+	if (tally.rounds <= 24) say("ROUND %u %s off=%.2f m at %.1f m%s", tally.rounds, e->hp < before ? "hit" : "miss", off, n, low ? " crouched" : "");
+}
+static void tell(void) {
+	say("TALLY rounds=%u hits=%u damage=%.1f aim off by %.2f m on average, crouched %u, foe health %.0f, speed %.2f", tally.rounds, tally.hits, tally.damage, tally.off / (tally.rounds ? tally.rounds : 1), tally.crouched, tally.foe ? director.state[tally.foe].hp : 0, director.speed);
+}
+
 // "audio": what is heard. "goto <object>": put Max where an object of the level is.
 unsigned hwtest_playing(unsigned slot, char *out, size_t n);
 static void audio(void) {
@@ -352,6 +438,10 @@ static void command(const char *line) { // sets t.step when it takes time
 	else if (sscanf(line, "report %63s", a) == 1) { report(a); report_reads(a); return; }
 	else if (sscanf(line, "crowd %d", &x) == 1) { crowd(x); return; }
 	else if (sscanf(line, "fight %d", &x) == 1) { fight(x); return; }
+	else if (sscanf(line, "duel %31s %f", key, &u) == 2) { duel(key, u); return; }
+	else if (sscanf(line, "give %31s", key) == 1) { give(key); return; }
+	else if (sscanf(line, "range %f", &u) == 1) { range(u); return; }
+	else if (!strcmp(line, "tally")) { tell(); return; }
 	else if (sscanf(line, "exp %d", &x) == 1) {
 		// 512: wait for the GPU before skinning, as if some vertices had one page only
 		extern unsigned single_vertex_pages;
@@ -518,7 +608,7 @@ bool __wrap_campaign_play(const char *stage, int slot, UiChoice *next, FILE *jou
 	return ok;
 }
 bool __real_director_open(const char *stage, DirectorAction action, FILE *journal);
-bool __wrap_director_open(const char *stage, DirectorAction action, FILE *journal) {
+bool __wrap_director_open(const char *stage, DirectorAction action, FILE *journal) { act = action;
 	snprintf(t.now, sizeof t.now, "%s", stage);
 	ui_settings.gyro = 0; // before the map prepares the sensor
 	say("hwtest: opening %s", stage);

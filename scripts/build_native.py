@@ -51,7 +51,7 @@ def build_hwtest():
     hooks = root/'tools/hwtest'
     names = re.findall(r"source/'([a-z_]+)\.c'", Path(__file__).read_text(encoding='utf-8'))
     wrapped = ('main','aptMainLoop','hidScanInput','hidKeysDown','hidKeysHeld','hidTouchRead','hidCircleRead','irrstCstickRead',
-               'C3D_FrameBegin','C3D_FrameEnd','gspWaitForEvent','fopen','rename','remove','ui_menu','ui_version','campaign_play','director_open',
+               'C3D_FrameBegin','C3D_FrameEnd','gspWaitForEvent','fopen','rename','remove','ui_menu','ui_version','campaign_play','director_open','combat_hitscan',
                'movie_play','comic_campaign','C3D_TexBind','C3D_FrameDrawOn','C3D_DrawArrays','C3D_DrawElements','C3D_SetFrameBuf','C3D_SetViewport','particles_queue','particles_gpu_time','alpha_submit','svcBreak','abort','__system_allocateHeaps')
     gcc = arm/'bin/arm-none-eabi-gcc'
     def compile_one(name):

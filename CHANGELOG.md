@@ -10,6 +10,8 @@
 - Fit the 3D depth of cutscenes to each shot, so close-ups no longer strain the eyes. A face to look at stays close to the screen.
 - Fix objects vanishing in one eye from some angles in 3D, such as the entrance door at the start of the prologue.
 - Run the opening cutscene of Part I, Chapter 1 in 3D at close to 60 fps instead of 34. Cutscenes no longer draw what the black bars cover, and the textures a room uses most go to video memory.
+- Keep bullets closer to where they are aimed, as in the original games. They were spread too evenly, so more of them missed from about 10 metres on: 37 % of the Beretta rounds at a standing enemy 15 metres away, instead of 14 %.
+- Raise and lower the difficulty in the original games' small steps, by their rules. One good chapter used to jump straight to the hardest level.
 
 ## 0.4.7 — 2026-12-28
 
