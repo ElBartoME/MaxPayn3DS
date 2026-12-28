@@ -11,9 +11,10 @@
 // scales that with the lens, so the angle of view plays no part.)
 #define STEREO_PIXELS 12.8f
 #define STEREO_SCREEN (1.f/3)
-// What eyes merge without strain, a little more than what play itself shows.
-#define STEREO_OUT 5.f
-#define STEREO_IN 4.5f
+// How far a cutscene may stand out of the screen and reach into it. 5 and 4.5
+// were easy on the eyes but looked flat.
+#define STEREO_OUT 8.f
+#define STEREO_IN 6.f
 #define STEREO_SAMPLES 160
 typedef struct {float eyes,screen;} StereoDepth;
 static inline float stereo_pixels(StereoDepth s,float z){return STEREO_PIXELS*s.eyes*(s.screen-1/z);}

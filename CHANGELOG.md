@@ -6,6 +6,7 @@
 - Play the main menu music while the game is paused. The level's music goes on from where it stopped.
 - Hear scripted sounds from rooms further away, such as the scream when going upstairs in the prologue.
 - Keep changed settings after a restart. Only the first change was ever stored.
+- Fit the 3D depth of cutscenes to each shot, so close-ups no longer strain the eyes.
 
 ## 0.4.6 — 2026-12-25
 
