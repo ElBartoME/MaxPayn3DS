@@ -752,11 +752,18 @@ static void comfort_measure(void){
     if(!submitted.stereo || !comfort.scripted || submitted.shot!=comfort.shot || !submitted.depth.far_clip)return;
     const uint32_t *pixels=target->frameBuf.depthBuf;
     if(!pixels || target->frameBuf.width!=submitted.width)return;
+    // Every fourth frame is enough, but a new shot cannot wait.
+    static unsigned turn;
+    if(comfort.known && ++turn%4)return;
+    // The CPU still caches what it read here the last time.
+    GSPGPU_InvalidateDataCache(pixels,submitted.width*400*sizeof *pixels);
+    unsigned bars=presentation_bar_pixels()*submitted.width/240;
     float z[STEREO_SAMPLES],n=submitted.depth.near_clip,f=submitted.depth.far_clip;
     unsigned count=0;
     for(unsigned i=0;i<16;i++)for(unsigned j=0;j<10;j++){
         // The first pixel of a tile of 8 by 8.
         unsigned x=(2*j+1)*submitted.width/20&~7u,y=(2*i+1)*400/32&~7u;
+        if(x<bars || x+8>submitted.width-bars)continue; // Hidden by the widescreen bars.
         float d=(pixels[y*submitted.width+x*8]&0xffffff)/16777215.f;
         z[count++]=fog_distance(d,n,f,submitted.depth.linear_fog!=NULL);
     }
