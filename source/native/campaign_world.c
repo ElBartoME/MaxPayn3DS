@@ -1540,6 +1540,11 @@ bool campaign_box_visible(unsigned view,const C3D_Mtx *clip,Point low,Point high
     view_planes(planes,clip,&eye_rects[world.views[view].tag]);
     return !outside_view(&(RayBounds){low,high},planes);
 }
+// In 3D the GPU can lose the pixels of a small batch while they still wait in
+// its framebuffer cache: a door was gone in one eye and the sky showed instead.
+// Citro3D sends the target again once its address was asked for, which writes
+// that cache back. About 0.3 ms per frame for all batches of a room.
+static void keep_pixels(void){(void)C3D_GetFrameBuf();}
 static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mode,const ScreenRect *rect,const PropSet *visitors) {
     if(!(mesh->modes&(1u<<mode)))return;
     C3D_FVec planes[4],moved_planes[4];
@@ -1604,7 +1609,7 @@ static void draw_layer(const Mesh *mesh,int loc,const C3D_Mtx *view,unsigned mod
             next->base==own->base && next->light==own->light && next->prop==own->prop &&
             (!mesh->starts || !((mesh->starts[i+1]^mesh->starts[i])&INDEXED)) &&
             !outside_view(mesh->bounds+i+1,transform<0?planes:moved_planes);next++){count+=next->count;start+=next->count;i++;}
-        draw_mesh_batch(mesh,first_part,at,count);
+        keep_pixels();draw_mesh_batch(mesh,first_part,at,count);
     }
     if(cull_back)C3D_CullFace(GPU_CULL_NONE);
     if(alpha!=-1)C3D_AlphaTest(true,GPU_GREATER,63);
@@ -1768,7 +1773,7 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
         }
         C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
     }
-    C3D_StencilTest(false,GPU_ALWAYS,0,0xff,0xff);
+    keep_pixels();C3D_StencilTest(false,GPU_ALWAYS,0,0xff,0xff);
 }
 Point campaign_from_room_neighbour(unsigned room,unsigned slot,Point position){
     C3D_FVec p=Mtx_MultiplyFVecH(&world.rooms[room].openings[slot].inverse,FVec3_New(position.x,position.y,position.z));
