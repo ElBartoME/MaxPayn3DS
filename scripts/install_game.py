@@ -234,9 +234,10 @@ def validate_assets(native, campaign, locale, disc=None):
 
 
 def copy_campaign(files, target):
-    """Write the campaign folder beside the 3DSX, complete or not at all."""
+    """Write a campaign folder, complete or not at all."""
     stage = target.with_name(target.name+'.partial')
     if stage.exists(): shutil.rmtree(stage)
+    stage.mkdir(parents=True)
     for name, source in files.items():
         copy = stage/name
         copy.parent.mkdir(parents=True, exist_ok=True)
@@ -261,20 +262,23 @@ def package_prepared(root, native, campaign, destination, locale, disc=None):
         path = root/'installer/code'/locale/name
         if sha256(path) != expected: raise ValueError('Engine checksum mismatch: '+name)
     files = {f.relative_to(native).as_posix(): f for f in native.rglob('*') if f.is_file() and f.suffix != '.partial'}
-    # The Windows maps go beside the 3DSX, so that an update replaces only the
-    # small file. The game looks in its own image first, then in that folder.
-    separate = {} if (campaign/'part1_level1.mpc').is_file() else None
+    # The program alone is the 3DSX. Each version of the game has a folder beside
+    # it with its basic resources and its maps, so both can be on one SD card.
+    data = destination/('pc' if (campaign/'part1_level1.mpc').is_file() else 'xbox')
+    levels = {}
     for f in campaign.rglob('*'):
         relative = f.relative_to(campaign)
         if f.is_file() and f.suffix != '.partial' and relative.parts[0] not in ('sounds','pages-reading','pages-readable','pages-captions'):
-            if separate is None: files['campaign/'+relative.as_posix()] = f
-            else: separate[relative.as_posix()] = f
-    destination.mkdir(parents=True, exist_ok=True)
+            levels[relative.as_posix()] = f
+    data.mkdir(parents=True, exist_ok=True)
     print('Building and verifying the game files. This can take a few minutes...', flush=True)
-    if separate is not None: copy_campaign(separate, destination/'campaign')
-    pack_3dsx(files,destination/'maxpayne.3dsx',root/'installer/code'/locale/'engine.bin')
+    copy_campaign(levels, data/'campaign')
+    code = root/'installer/code'/locale/'engine.bin'
+    pack_3dsx(files,data/'basic.dat',code)
+    # Left by earlier installers, which put the maps here.
+    if (destination/'campaign').exists(): shutil.rmtree(destination/'campaign')
     # Use one SD filename even if the player switches languages on a rerun.
-    for name, target in [('maxpayne.smdh', 'maxpayne.smdh'), (mini, 'MaxPayn3DS-Mini.cia')]:
+    for name, target in [('engine.bin', 'maxpayne.3dsx'), ('maxpayne.smdh', 'maxpayne.smdh'), (mini, 'MaxPayn3DS-Mini.cia')]:
         temp = destination/(target+'.partial')
         shutil.copyfile(root/'installer/code'/locale/name, temp)
         temp.replace(destination/target)
@@ -356,7 +360,7 @@ def main(argv=None):
             marker.write_text('ok\n')
     output = package_prepared(root, native, campaign, root/'installed/3ds/maxpayne', locale, disc)
     print('\nReady! Copy the 3ds folder from '+str(output.parents[1])+' to the ROOT of your SD card.\n'
-          'Keep your saves, settings and /3ds/maxpayne/maxpayne.3dsx on the SD card.\n'
+          'Keep your saves and settings on the SD card.\n'
           f'Launch via HBL or install /3ds/maxpayne/MaxPayn3DS-Mini.cia ({locale.upper()}) '
           'with FBI for HOME Menu. Reinstall Mini after updates.', flush=True)
 

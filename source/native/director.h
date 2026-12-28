@@ -42,6 +42,9 @@ bool director_open(const char *stage,DirectorAction external,FILE *journal);
 void director_close(void);
 uint32_t director_signature(void);
 bool director_signature_matches(uint32_t value);
+// The same for a stage that is not open. Remembers the last one, so not for use
+// after another version of the game was opened.
+bool director_stage_matches(const char *stage,uint32_t value);
 bool director_valid_state(void);
 void director_preload_sounds(void (*preload)(const char *group,const char *name));
 void director_start(void);

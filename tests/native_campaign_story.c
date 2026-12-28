@@ -539,6 +539,8 @@ int main(int argc,char **argv){
   if(!strcmp(argv[2],"p3_l7-3"))expected_shots=roof_shots;
  }
  if(!director_open(argv[2],expected_shots?record_route_camera:record_tip,stderr))return 4;
+ // Sorting old saves by version relies on this without opening the stage.
+ if(!director_stage_matches(argv[2],director_signature()) || director_stage_matches(argv[2],director_signature()+1))return 5;
  if(argc==5 && !strcmp(argv[4],"--wounds")){
   bool ok=test_wounds();fclose(input);director_close();return ok?0:9;
  }

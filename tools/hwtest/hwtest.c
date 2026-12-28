@@ -2,13 +2,14 @@
 // (scripts/build_native.py), never in a release. The game's own sources stay untouched: everything here sits behind the
 // linker's --wrap, so a test build runs the same code as a release.
 //
-// A test build is the code-only "Mini" engine started as a 3dsx: it reads the resources from the installed full game
-// (sdmc:/3ds/maxpayne/maxpayne.3dsx) and writes saves, settings and its log only below sdmc:/3ds/hwtest/maxpayne/.
+// A test build is the code-only "Mini" engine started as a 3dsx: it reads the resources of the installed game
+// (below sdmc:/3ds/maxpayne/) and writes saves, settings and its log only below sdmc:/3ds/hwtest/maxpayne/.
 #undef osGet3DSliderState
 #include "hwtarget.c"
 
 #include <citro3d.h>
 #include <math.h>
+#include <sys/stat.h>
 #include "../../source/native/campaign.h"
 #include "../../source/native/campaign_world.h"
 #include "../../source/native/director.h"
@@ -71,7 +72,7 @@ int __real_rename(const char *from, const char *to);
 int __real_remove(const char *path);
 static const char *redirect(const char *path, char buf[160]) {
 	const size_t n = strlen(GAME_DIR);
-	if (strncmp(path, GAME_DIR "/", n + 1) || !strncmp(path + n, "/campaign/", 10)) return path;
+	if (strncmp(path, GAME_DIR "/", n + 1) || !strncmp(path + n, "/campaign/", 10) || !strncmp(path + n, "/pc/campaign/", 13) || !strncmp(path + n, "/xbox/campaign/", 15)) return path;
 	snprintf(buf, 160, TEST_DIR "%s", path + n);
 	return buf;
 }
@@ -395,6 +396,16 @@ UiChoice __wrap_ui_menu(bool paused, bool can_save) {
 	if (t.pending && !t.in_campaign) { if (t.slot >= 0) { ui_save_slot = (unsigned)t.slot; return UI_LOAD; } return UI_CAMPAIGN; }
 	return c;
 }
+// Which data to use when the game has both: "p" or "x" in version.txt of the test folder, anything else asks as the game does.
+int __real_ui_version(int selected);
+int __wrap_ui_version(int selected) {
+	FILE *f = __real_fopen(TEST_DIR "/version.txt", "rb");
+	const int c = f ? fgetc(f) : 'p';
+	if (f) fclose(f);
+	if (c == 'p' || c == 'x') return c == 'x';
+	t.in_menu = true; const int choice = __real_ui_version(selected); t.in_menu = false;
+	return choice;
+}
 bool __real_campaign_play(const char *stage, int slot, UiChoice *next, FILE *journal);
 bool __wrap_campaign_play(const char *stage, int slot, UiChoice *next, FILE *journal) {
 	if (t.pending) { if (t.slot < 0) stage = t.stage; t.pending = false; t.started = true; }
@@ -424,6 +435,7 @@ int __wrap_main(void) {
 	hwtInit(&config);
 	say("hwtest: heap %lu MB, linear heap %lu MB", (unsigned long)(__ctru_heap_size >> 20), (unsigned long)(__ctru_linear_heap_size >> 20));
 	copy_saves();
+	mkdir(TEST_DIR "/pc", 0777); mkdir(TEST_DIR "/xbox", 0777); // saves of the two versions
 	const int r = __real_main();
 	hwtLeaving();
 	hwtExit();

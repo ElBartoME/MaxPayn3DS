@@ -6,6 +6,7 @@
 - Play the main menu music while the game is paused. The level's music goes on from where it stopped.
 - Hear scripted sounds from rooms further away, such as the scream when going upstairs in the prologue.
 - Keep changed settings after a restart. Only the first change was ever stored.
+- One `maxpayne.3dsx` for both versions of the game. The data moves to `/3ds/maxpayne/pc/` and `/3ds/maxpayne/xbox/`. With both on the SD card, the game asks at the start which one to play; with one, it starts that one. Each version has its own saves, and existing saves are copied to the version they belong to.
 - Fit the 3D depth of cutscenes to each shot, so close-ups no longer strain the eyes.
 
 ## 0.4.6 — 2026-12-25

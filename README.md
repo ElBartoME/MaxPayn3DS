@@ -14,8 +14,9 @@ This project is intended for personal use with data from your own copy of Max Pa
 
 ## What this fork changes
 
-- **Windows version as the source.** The 28 maps of the Windows campaign replace the 69 smaller Xbox maps. Saves made with an Xbox build cannot be loaded and answer "Could not load level". Start a new game.
-- **Game data beside the program.** `maxpayne.3dsx` is about 42 MB and the levels are in the `campaign` folder next to it.
+- **Windows version as the source.** The 28 maps of the Windows campaign replace the 69 smaller Xbox maps. Saves made with the Xbox version only work with the Xbox version.
+- **Game data beside the program.** `maxpayne.3dsx` is only the program, under 1 MB. The data is in the `pc` folder next to it.
+- **Both versions with one program.** An `xbox` folder can lie beside `pc`. If both are there, the game asks at the start which one to play. If only one is there, it starts that one. Each has its own saves; settings and unlocked modes are shared.
 - **Frame rate.** Skinning, floor shadows and the lower screen use the second application core of the New 3DS, and rooms are drawn from index lists in video memory. With the 3D slider up, the starting points of all 28 maps measured 58.4 to 59.8 frames per second on a New 3DS. Busy places later in a map can be slower.
 - **Graphic novels** play their music, turn their pages and end by themselves.
 - **The pause menu** plays the main menu music. The level's music then goes on from where it stopped.
@@ -89,9 +90,8 @@ Panels fade in with the narration using the timing from your copy of the game, o
 
 The click-to-build scripts are in the **current repository ZIP**. They prepare a
 private Python environment and conversion tools automatically, then build the
-game for your SD card: a small `maxpayne.3dsx` and a `campaign` folder beside it,
-so that most updates replace only the small file. The two belong together: always
-keep both.
+game for your SD card: a small `maxpayne.3dsx`, which is the program, and a `pc`
+folder with the game data beside it. Most updates replace only the small file.
 
 1. On this page, choose **Code → Download ZIP** and **extract the entire folder**.
 2. Put your installed `Max Payne` folder (with `maxpayne.exe` and the `x_*.ras` files) beside the launchers. It is only read, never changed. Copies whose `maxpayne.exe` is encrypted by a store cannot be read. Only an English copy has been tried. The larger maps need the extra memory of a **New 3DS**.
@@ -99,13 +99,27 @@ keep both.
 4. Wait for **Ready!** First launch downloads tools; the conversion can take a while. It needs an internet connection and at least 12 GiB free space. If interrupted, rerun the same launcher to resume completed conversion steps.
 5. Copy the **`3ds` folder inside `installed`** to the **root of your SD card**. Keep your saves and settings. Launch through HBL or follow the HOME Menu instructions below.
 
-The installer puts `maxpayne.3dsx`, `maxpayne.smdh`, the matching `MaxPayn3DS-Mini.cia` and the `campaign` folder in `3ds/maxpayne/`. HBL players can skip the CIA.
+The installer puts `maxpayne.3dsx`, `maxpayne.smdh`, the matching `MaxPayn3DS-Mini.cia` and the `pc` folder in `3ds/maxpayne/`. HBL players can skip the CIA.
+
+```
+3ds/maxpayne/
+  maxpayne.3dsx     the program
+  pc/               Windows version: basic.dat, campaign/ and its saves
+  xbox/             Xbox version, if you want it: the same
+```
+
+**From the older layout**, with `campaign` directly in `3ds/maxpayne/`: delete that
+folder after copying the new files, or move it into `pc` first, so that you need not copy it again.
+At the first start the game copies your saves to the version they belong to. The
+originals stay where they are.
 
 ### Xbox version
 
-The installer still accepts an Xbox image and then builds one large 3DSX without a
-`campaign` folder, as the original project does. Such a build is the one to use on
-an **Old 3DS**. In this fork it is only checked with automated tests on a computer.
+The installer also accepts an Xbox image and then fills the `xbox` folder instead of
+`pc`. That is the version to use on an **Old 3DS**. To have both, run the installer
+once for each; the second run adds its folder to `installed`. A complete
+`maxpayne.3dsx` of the original project also works: copy it to
+`3ds/maxpayne/xbox/basic.dat`.
 Put one uncompressed original Xbox image (**.iso**, **.xiso** or **.mdf**) beside the
 launchers instead of the Windows folder; if both are there, the folder is used. Any
 filename works. If several images are present, name just one `max_payne.iso`,
@@ -130,7 +144,7 @@ port code is included as a build input, without any game resources.
 
 ### HOME Menu
 
-1. Keep the **full game** at `/3ds/maxpayne/maxpayne.3dsx` on your SD card, with its `campaign` folder. Mini reads its resources directly from there.
+1. Keep the **`pc` or `xbox` folder** in `/3ds/maxpayne/` on your SD card. Mini reads the game data directly from there.
 2. On a 3DS with custom firmware, open **FBI → SD → 3ds → maxpayne** and install **MaxPayn3DS-Mini.cia**.
 3. Return to the HOME Menu and launch MaxPayn3DS. Both launch methods share your saves and settings.
 
@@ -197,7 +211,7 @@ On a computer:
 
 - An automated run passes all 26 level changes of the Windows campaign, and all 67 of an Xbox copy. It simulates game input and skips videos and graphic novels.
 - The 3D depth of 256 cutscene shots was calculated from their starting cameras, without characters.
-- The installer converted an English Windows copy completely on 64-bit Windows. Its last step, which now puts the levels into the `campaign` folder, was run separately.
+- The installer converted an English Windows copy completely on 64-bit Windows. Its last step, which now fills the `pc` folder, was run separately.
 
 Not tried yet: a full playthrough on a console, the HOME Menu version (Mini CIA), an Old 3DS, macOS, and Windows copies in other languages. Some sounds started by scripts far away from Max may still be missing.
 

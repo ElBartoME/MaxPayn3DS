@@ -51,7 +51,7 @@ def build_hwtest():
     hooks = root/'tools/hwtest'
     names = re.findall(r"source/'([a-z_]+)\.c'", Path(__file__).read_text(encoding='utf-8'))
     wrapped = ('main','aptMainLoop','hidScanInput','hidKeysDown','hidKeysHeld','hidTouchRead','hidCircleRead','irrstCstickRead',
-               'C3D_FrameBegin','C3D_FrameEnd','gspWaitForEvent','fopen','rename','remove','ui_menu','campaign_play','director_open',
+               'C3D_FrameBegin','C3D_FrameEnd','gspWaitForEvent','fopen','rename','remove','ui_menu','ui_version','campaign_play','director_open',
                'movie_play','comic_campaign','C3D_TexBind','C3D_FrameDrawOn','C3D_DrawArrays','particles_queue','particles_gpu_time','alpha_submit','svcBreak','abort','__system_allocateHeaps')
     gcc = arm/'bin/arm-none-eabi-gcc'
     def compile_one(name):
@@ -73,7 +73,7 @@ def build_hwtest():
 if hwlink:
     build_hwtest()
 else:
-    subprocess.run([arm/'bin/arm-none-eabi-gcc',*flags,source/'main.c',source/'ui.c',source/'campaign_file.c',source/'audio_bank.c',source/'save.c',source/'async_save.c',source/'async_log.c',source/'campaign.c',source/'game_rules.c',source/'director.c',source/'campaign_world.c',source/'portal.c',source/'campaign_bounds.c',source/'presentation.c',source/'pose_bank.c',source/'camera_path.c',source/'campaign_nav.c',source/'campaign_combat.c',source/'room.c',source/'alpha_pass.c',source/'phone.c',
+    subprocess.run([arm/'bin/arm-none-eabi-gcc',*flags,source/'main.c',source/'ui.c',source/'campaign_file.c',source/'data.c',source/'audio_bank.c',source/'save.c',source/'async_save.c',source/'async_log.c',source/'campaign.c',source/'game_rules.c',source/'director.c',source/'campaign_world.c',source/'portal.c',source/'campaign_bounds.c',source/'presentation.c',source/'pose_bank.c',source/'camera_path.c',source/'campaign_nav.c',source/'campaign_combat.c',source/'room.c',source/'alpha_pass.c',source/'phone.c',
                     source/'item_mesh.c',source/'movie.c',source/'comic.c',source/'touch.c',source/'gyro.c',source/'texture.c',source/'actor.c',source/'scene.c',source/'effects.c',source/'particles.c',source/'mission.c',source/'navigation.c',source/'localization.c','-specs=3dsx.specs',
                     '-Wl,--gc-sections,--wrap=__system_allocateHeaps','-L'+str(sdk/'libctru/lib'),'-lcitro3d','-lctru','-lm','-o',elf],check=True)
 version=re.search(r'#define MP_VERSION "([^"\n]+)"',(source/'version.h').read_text())[1]
