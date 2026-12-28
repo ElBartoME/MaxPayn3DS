@@ -995,6 +995,7 @@ static void open_skinner(void){
     // Without the core, or the right to use it, everything stays on this one.
     skinner.thread=threadCreate(skin_worker,NULL,8*1024,0x30,2,false);
 }
+bool actor_second_core(void){return skinner.thread!=NULL;}
 static bool queue_skin(const SkinJob *job){
     if(!skinner.thread || skinner.count==CAST_SLOTS)return false;
     unsigned points=job->rig->mesh.points;
