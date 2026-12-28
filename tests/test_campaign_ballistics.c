@@ -483,7 +483,15 @@ int main(int argc,char **argv){
             combat_hitscan(0,0,&camera,camera.eye,muzzle,1,5,100,"bullet_beretta",&fx);
         scene_age(&fx,30);
         assert(fx.marks[SURFACE_MARKS].life>0 && fx.marks[SURFACE_MARKS].decal && fx.marks[0].life==0);
-        ground=false;
+        // A Beretta strays up to 4 cm per metre, but most rounds stay near the middle.
+        ground=false;assert(open_fixture());wall_x=10;
+        unsigned close=0,rounds=4000;
+        for(unsigned i=0;i<rounds;i++){
+            combat_hitscan(0,0,&camera,camera.eye,muzzle,1,5,100,"bullet_beretta",&fx);
+            float stray=hypotf(surface_at.y-camera.eye.y,surface_at.z-camera.eye.z)/(wall_x-camera.eye.x);
+            assert(stray<=.044f);close+=stray<.02f;
+        }
+        assert(close>rounds*.58f && close<rounds*.70f);
         assert(open_fixture());wall_x=0;
         combat_launch("grenade",0,0,muzzle,camera.forward);
         assert(!explosions);
