@@ -717,6 +717,8 @@ static bool begin_drawing(void){
     particles_gpu_time(stereo_active,C3D_GetDrawingTime());
     draw_timing.wait+=svcGetSystemTick()-section;return true;
 }
+static void (*meanwhile)(void);
+void room_meanwhile(void (*work)(void)){meanwhile=work;}
 static void render_frame(const Player *p,const Animation *anim,const Camera *camera,const Effects *fx,const Mission *mission,
                          const Enemy *cast,unsigned count,bool unarmed,unsigned zoom) {
     static unsigned last_words;
@@ -757,6 +759,7 @@ static void render_frame(const Player *p,const Animation *anim,const Camera *cam
         if(visible&(1u<<i))
             actor_prepare(i?&cast[i-1].animation:anim,body->pitch,i,mission && (i?!cast[i-1].unarmed:!unarmed),now);
     }
+    if(meanwhile && actor_queue(meanwhile))meanwhile=NULL;
     draw_timing.skin=svcGetSystemTick()-section;section=svcGetSystemTick();
     async_log_watch("effects");
     if(!mission){glow_prepare(camera);campaign_prepare_weapon_effects(visible,count);particles_prepare(camera);}
@@ -893,6 +896,7 @@ void room_render(const Player *p,const Animation *anim,const Camera *camera,cons
 void room_render_campaign(const Player *p,const Animation *anim,const Camera *camera,const Effects *fx,
                           const Enemy *cast,unsigned count,bool unarmed,unsigned zoom) {
     render_frame(p,anim,camera,fx,NULL,cast,count,unarmed,zoom);
+    if(meanwhile){meanwhile();meanwhile=NULL;}
 }
 
 bool room_near(const Player *p,Point at,float radius) {
