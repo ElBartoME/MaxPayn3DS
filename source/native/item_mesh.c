@@ -16,6 +16,7 @@ typedef struct {
     Point projectile_offset;char muzzle_effect[64];
     char file[96];C3D_Tex textures[MATERIALS];unsigned counts[MATERIALS],loaded;
     C3D_BufInfo binding;Vertex *vertices;
+    Point low,high;
 } Model;
 static Model models[MODELS];
 static unsigned model_count;
@@ -148,13 +149,29 @@ bool item_mesh_load(const char *category,const char *name) {
     if(ok && !strcmp(path,"cast/rat.mesh"))ok=open_rat(total);
     if(!ok) {release(model);return false;}
     GSPGPU_FlushDataCache(model->vertices,total*sizeof(Vertex));
+    model->low=model->high=model->vertices[0].position;
+    for(unsigned i=1;i<total;i++){
+        Point p=model->vertices[i].position;
+        model->low=(Point){fminf(model->low.x,p.x),fminf(model->low.y,p.y),fminf(model->low.z,p.z)};
+        model->high=(Point){fmaxf(model->high.x,p.x),fmaxf(model->high.y,p.y),fmaxf(model->high.z,p.z)};
+    }
     strcpy(model->file,path);model_count++;return true;
+}
+// Rooms in view hold many objects beside and behind the camera.
+static bool outside_view(const Model *m,const C3D_Mtx *matrix){
+    for(unsigned i=0;i<4;i++){
+        C3D_FVec side=FVec4_Scale(matrix->r[i>>1],i&1?-1:1),plane=FVec4_Add(matrix->r[3],side);
+        float x=plane.x>=0?m->high.x:m->low.x,y=plane.y>=0?m->high.y:m->low.y,z=plane.z>=0?m->high.z:m->low.z;
+        if(plane.x*x+plane.y*y+plane.z*z+plane.w<-.01f)return true;
+    }
+    return false;
 }
 void item_mesh_draw(const char *category,const char *name,int uniform,const C3D_Mtx *matrix) {
     char path[96];
     if(snprintf(path,sizeof path,"%s/%s.mesh",category,name)>=(int)sizeof path) return;
     int id=find(path);if(id<0) return;
     Model *m=models+id;
+    if(outside_view(m,matrix))return;
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,uniform,matrix);
     C3D_SetBufInfo(&m->binding);
     unsigned first=0;
