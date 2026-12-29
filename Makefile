@@ -44,6 +44,10 @@ build/host/test-world-depth: tests/test_world_depth.c source/native/world_depth.
 	@mkdir -p build/host
 	$(CC_HOST) $(HOST_FLAGS) tests/test_world_depth.c -lm -o $@
 
+build/host/test-damage-flash: tests/test_damage_flash.c source/native/damage_flash.h
+	@mkdir -p build/host
+	$(CC_HOST) $(HOST_FLAGS) tests/test_damage_flash.c -lm -o $@
+
 build/host/test-npc-ai: tests/test_npc_ai.c source/native/npc_ai.h
 	@mkdir -p build/host
 	$(CC_HOST) $(HOST_FLAGS) tests/test_npc_ai.c -lm -o $@
@@ -80,7 +84,7 @@ build/host/test-save-recovery: tests/test_save_recovery.c source/native/save.c s
 	@mkdir -p build/host
 	$(CC_HOST) $(HOST_FLAGS) $< -o $@
 
-test: build/host/test-captions build/host/test-stereo-comfort build/host/test-mesh-order build/host/test-mesh-split build/host/test-native-presentation build/host/test-particle-share build/host/test-world-depth build/host/test-campaign-bounds build/host/test-native-gyro build/host/test-native-scene build/host/test-campaign-ballistics build/host/test-npc-ai build/host/test-native-nav build/host/test-native-voice build/host/test-pose-frame-cache build/host/test-save-recovery build/host/test-visual-tracks
+test: build/host/test-captions build/host/test-stereo-comfort build/host/test-mesh-order build/host/test-mesh-split build/host/test-native-presentation build/host/test-particle-share build/host/test-world-depth build/host/test-damage-flash build/host/test-campaign-bounds build/host/test-native-gyro build/host/test-native-scene build/host/test-campaign-ballistics build/host/test-npc-ai build/host/test-native-nav build/host/test-native-voice build/host/test-pose-frame-cache build/host/test-save-recovery build/host/test-visual-tracks
 	./build/host/test-visual-tracks
 	./build/host/test-captions
 	./build/host/test-stereo-comfort
@@ -94,6 +98,7 @@ test: build/host/test-captions build/host/test-stereo-comfort build/host/test-me
 	./build/host/test-mesh-split
 	./build/host/test-particle-share
 	./build/host/test-world-depth
+	./build/host/test-damage-flash
 	./build/host/test-npc-ai
 	./build/host/test-native-nav
 	./build/host/test-native-voice

@@ -25,7 +25,8 @@ void ui_end_update(void);
 // Ends it without showing the picture. ui_show_update() does that, or the next
 // change of any screen.
 void ui_defer_update(void);
-void ui_show_update(void);
+// "tint" is how red a hit colours it, see damage_flash.h.
+void ui_show_update(unsigned tint);
 uint32_t ui_game_keys(uint32_t keys);
 void ui_race_finish(unsigned seconds,unsigned best);
 void ui_run_status(int seconds,int saves);

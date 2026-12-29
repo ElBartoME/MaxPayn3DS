@@ -1,6 +1,7 @@
 #include "language.h"
 #include "campaign_file.h"
 #include "ui.h"
+#include "damage_flash.h"
 #include "gyro.h"
 #include "touch.h"
 #include "render.h"
@@ -197,21 +198,30 @@ static int paragraph_step(int x,int y,int size,const char *text,int lines,uint16
 static int paragraph(int x,int y,int size,const char *text,int lines,uint16_t color) {
     return paragraph_step(x,y,size,text,lines,color,size?25:19);
 }
-static void flush(void) {
-    if(update_depth){update_pending=true;return;}
+static unsigned shown_tint;
+static void show(unsigned tint) {
     // Wait only when the preceding image has not latched yet. Waiting after
     // every HUD update would add a whole frame to weapon/health changes.
     while(gspIsPresentPending(GFX_BOTTOM))gspWaitForVBlank();
     uint16_t *back=(uint16_t*)gfxGetFramebuffer(GFX_BOTTOM,GFX_LEFT,NULL,NULL);
-    memcpy(back,screen,sizeof canvas);
+    if(tint)damage_flash_tint((uint32_t*)back,(const uint32_t*)screen,sizeof canvas/4,tint);
+    else memcpy(back,screen,sizeof canvas);
     GSPGPU_FlushDataCache(back,sizeof canvas);
     gfxScreenSwapBuffers(GFX_BOTTOM,false);
-    update_pending=false;
+    update_pending=false;shown_tint=tint;
+}
+static void flush(void) {
+    if(update_depth){update_pending=true;return;}
+    show(0);
 }
 void ui_begin_update(void){update_depth++;}
 void ui_end_update(void){if(update_depth && !--update_depth && update_pending)flush();}
 void ui_defer_update(void){if(update_depth)update_depth--;}
-void ui_show_update(void){if(!update_depth && update_pending)flush();}
+void ui_show_update(unsigned tint){
+    if(update_depth)return;
+    // A new tint can wait for the next frame, the game cannot.
+    if(update_pending || (tint!=shown_tint && !gspIsPresentPending(GFX_BOTTOM)))show(tint);
+}
 static void heading(const char *title) {
     menu_background(1);
     text_px(10,10,20,title,WHITE,310);

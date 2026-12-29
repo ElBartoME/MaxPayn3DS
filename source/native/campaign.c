@@ -1,4 +1,5 @@
 #include "language.h"
+#include "damage_flash.h"
 #include "animation_state.h"
 #include "dodge_animation.h"
 #include "weapon_timing.h"
@@ -2509,6 +2510,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
     hud_dirty=true;ok=true;
     u64 previous=svcGetSystemTick(),ready_tick=previous;bool control_logged=false,control_draw_logged=false;
     int pending_reload=-1;
+    DamageFlash hurt={0};
     bool woke=false;
     aptHookCookie clock_hook;
     aptHook(&clock_hook,restart_frame_clock,&woke);
@@ -2635,6 +2637,8 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                 pending_jump=0;director.can_use=false;visuals[0].jump=jump;
             }
             if(hud_dirty || hud_loading!=(anim.action==RELOAD)) hud(anim.action==RELOAD);
+            float unscaled=fminf(.05f,(float)(svcGetSystemTick()-previous)/SYSCLOCK_ARM11);
+            ui_show_update(damage_flash_tick(&hurt,0,unscaled));
             if(down&KEY_A){retry_deaths=game_run.deaths+1;director.reload=true;continue;}
             if(!death_time && styles[0].ready)
                 configure_death(styles,0,styles[0].gun>=0 && pose_bank_two_handed(guns[styles[0].gun].id));
@@ -3177,7 +3181,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
         }
         // The one composed during the last frame. Right after that frame the bottom
         // screen could still be waiting for its previous picture.
-        ui_show_update();
+        ui_show_update(damage_flash_tick(&hurt,player->hp,real));
         bool new_hud=(hud_dirty || hud_loading!=(anim.action==RELOAD)) && hud_begin(anim.action==RELOAD);
         if(new_hud)room_meanwhile(hud_draw);
         u64 draw_start=svcGetSystemTick();
