@@ -25,6 +25,8 @@ enum { SCENE_BODY=1,SCENE_SHOT=2,SCENE_BIG_SHOT=4,SCENE_PIERCE=8,SCENE_PLAYER_OV
 bool scene_open_masks(const Triangle *faces,unsigned count,const uint8_t *mask);
 float scene_panel_distance(const Triangle *face,const Player *body);
 float scene_overhead_distance(const Triangle *face,const Player *body);
+// Direction from the nearest point of a wall to the body, if nearer than closest.
+void scene_wall_way(const Triangle *face,const Player *body,bool airborne,float *closest,Point *way);
 bool scene_panel_blocks(const Triangle *face,const Player *body,Point target,bool airborne);
 bool scene_wall_overlap(unsigned first,unsigned count,const Player *body,bool airborne);
 bool scene_body_touched(unsigned first,unsigned count);

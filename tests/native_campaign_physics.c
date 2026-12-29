@@ -112,7 +112,24 @@ static void garage_post(const char *stage,unsigned source,unsigned destination){
         bool passed=campaign_npc_passage(&room,&npc,destination,target,false,.19f,&yaw,&distance);
         if(lane==0){
             assert(slot==CAMPAIGN_CROSS_BLOCKED && p.position.x==from.x && p.position.z==from.z);
-            assert(fabsf(touch.slide.x)<1.e-5f && fabsf(touch.slide.z-travel.z)<1.e-5f);
+            // The slide leads round the post, never faster than the step.
+            assert(touch.slide.z<=travel.z+1.e-5f && touch.slide.x>travel.x*.9f);
+            assert(hypotf(touch.slide.x,touch.slide.z)<=hypotf(travel.x,travel.z)+.001f);
+            // Walking on, Max gets past it and into the next room.
+            Player walk={.position=from};Jump jump={0};bool past=false;
+            for(unsigned step=0;step<40 && !past;step++){
+                Point previous=walk.position,wish=travel;int at;
+                scene_move_gravity(&walk,&jump,wish.x,wish.z,1.f/30,false,20,7.5f);
+                at=campaign_crossing(&walk,previous,wish,director.exits,&touch);
+                if(at==CAMPAIGN_CROSS_BLOCKED){
+                    walk.position=previous;jump=(Jump){0};wish=touch.slide;
+                    scene_move_gravity(&walk,&jump,wish.x,wish.z,1.f/30,false,20,7.5f);
+                    at=campaign_crossing(&walk,previous,wish,director.exits,NULL);
+                    if(at==CAMPAIGN_CROSS_BLOCKED)walk.position=previous;
+                }
+                past=at>=0;
+            }
+            assert(past);
             assert(!passed && room==source);
         }else{
             assert(slot>=0 && campaign_exit(slot)->room==destination);

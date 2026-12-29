@@ -2067,7 +2067,9 @@ static bool over_landing(const Aperture *a,Point p){
 // A post or railing may belong wholly to the receiving room. Sweep only
 // the actual step against static walls there, with the same radius and
 // retreat rules as the panels on this side of the opening.
-static bool arrival_wall(unsigned room,const Player *body,Point to,bool airborne){
+// Way receives the direction out of the nearest one.
+static bool arrival_wall(unsigned room,const Player *body,Point to,bool airborne,Point *way){
+    float closest=INFINITY;
     Point from=body->position;
     float height=body->crouched?1.08f:1.70f;
     Point lo={fminf(to.x,from.x)-.22f,from.y,fminf(to.z,from.z)-.22f};
@@ -2085,10 +2087,13 @@ static bool arrival_wall(unsigned room,const Player *body,Point to,bool airborne
                hi.z<b->low.z || lo.z>b->high.z)continue;
             for(unsigned f=0;f<n;f++)
                 if(((r->materials[face+f]>>4)&SCENE_BODY) && fabsf(t[f].normal_y)<.62f &&
-                   scene_panel_blocks(t+f,body,to,airborne))return true;
+                   scene_panel_blocks(t+f,body,to,airborne)){
+                    if(!way)return true;
+                    scene_wall_way(t+f,body,airborne,&closest,way);
+                }
         }
     }
-    return false;
+    return closest<INFINITY;
 }
 static bool upper_landing_wall(const Player *body,Point target,bool airborne){
     float height=body->crouched?1.08f:1.70f;
@@ -2099,7 +2104,7 @@ static bool upper_landing_wall(const Player *body,Point target,bool airborne){
         if(target.y+height<plane || target.y>plane+.01f)continue;
         if(!over_landing(a,target) && !over_landing(a,body->position))continue;
         Player other=*body;other.position=apply(a->exit.transform,body->position);
-        if(arrival_wall(a->exit.room,&other,apply(a->exit.transform,target),airborne))return true;
+        if(arrival_wall(a->exit.room,&other,apply(a->exit.transform,target),airborne,NULL))return true;
     }
     return false;
 }
@@ -2608,7 +2613,7 @@ bool campaign_npc_passage(uint16_t *id,Point *position,unsigned destination,Poin
             next=campaign_transform(&a->exit,next,false);
             if(!step_off_deck(room,from,&a->exit,&next,crouched) && blocked)continue;
             body.position=campaign_transform(&a->exit,from,false);
-            if(fabsf(n.y)<.5f && arrival_wall(destination,&body,next,false))continue;
+            if(fabsf(n.y)<.5f && arrival_wall(destination,&body,next,false,NULL))continue;
             *yaw+=atan2f(a->exit.transform[6],a->exit.transform[8]);
             *id=destination;
         }
@@ -2640,12 +2645,18 @@ static bool doorway_clear(const Aperture *a,const Player *p,Point previous,float
     if(fabsf(n.y)>=.5f)return true;
     float inset=fmaxf(0,distance+.008f);
     Point arrival={p->position.x-inset*n.x,p->position.y-inset*n.y,p->position.z-inset*n.z};
-    if(!arrival_wall(a->exit.room,&body,apply(a->exit.transform,arrival),false))return true;
+    Point way;
+    if(!arrival_wall(a->exit.room,&body,apply(a->exit.transform,arrival),false,touch?&way:NULL))return true;
     // Keep the part of the attempted motion along the threshold. Throwing
     // away both axes here makes a glancing hit on a post stop the player.
     if(touch){
         float side=((p->position.z-previous.z)*n.x-(p->position.x-previous.x)*n.z)/(n.x*n.x+n.z*n.z);
         touch->slide=(Point){-n.z*side,0,n.x*side};
+        // Round the post, also when that leads through the opening.
+        Point east=campaign_transform(&a->exit,(Point){1,0,0},true),north=campaign_transform(&a->exit,(Point){0,0,1},true);
+        float wx=way.x*east.x+way.z*east.z,wz=way.x*north.x+way.z*north.z;
+        float x=p->position.x-previous.x,z=p->position.z-previous.z,into=x*wx+z*wz;
+        if(into<0){x-=(into-.0005f)*wx;z-=(into-.0005f)*wz;touch->slide=(Point){x,0,z};}
     }
     return false;
 }
@@ -2668,7 +2679,7 @@ int campaign_step_down(const Player *p,Point previous,const bool *enabled){
 }
 int campaign_crossing(Player *p,Point previous,Point wish,const bool *enabled,CampaignContact *touch) {
     if(touch)*touch=(CampaignContact){.panel=-1};
-    int first=-1;float nearest=INFINITY;bool jamb=false;
+    int first=-1;float nearest=INFINITY,open=0;bool jamb=false;
     for(unsigned i=0;i<world.info.exits;i++) {
         const Aperture *a=world.openings+i;Point n=a->exit.normal;
         float pivot=portal_body_height(n);
@@ -2676,15 +2687,16 @@ int campaign_crossing(Player *p,Point previous,Point wish,const bool *enabled,Ca
         float fraction;
         bool center=portal_departure(a->verts,a->indices,a->count,n,from,at,wish,&fraction);
         if(!center)center=portal_floor_rim(a->verts,a->exit.points,n,from,at,&fraction);
-        bool clear=center;
+        bool clear=center;float beside=0;
         if(fabsf(n.y)<.5f && (center ||
            (at.x-a->verts[0].x)*n.x+(at.y-a->verts[0].y)*n.y+(at.z-a->verts[0].z)*n.z<-.025f)){
             float width=.20f/hypotf(n.x,n.z);
             Point side={-n.z*width,0,n.x*width};
             if(center){
                 Point contact={from.x+(at.x-from.x)*fraction,from.y+(at.y-from.y)*fraction,from.z+(at.z-from.z)*fraction};
-                clear=inside_aperture(a,(Point){contact.x+side.x,contact.y,contact.z+side.z}) &&
-                      inside_aperture(a,(Point){contact.x-side.x,contact.y,contact.z-side.z});
+                bool left=inside_aperture(a,(Point){contact.x+side.x,contact.y,contact.z+side.z});
+                bool right=inside_aperture(a,(Point){contact.x-side.x,contact.y,contact.z-side.z});
+                clear=left && right;beside=left-right;
             }else{
                 // The centre can miss the opening while the side of the
                 // capsule still slips past the last floor triangle.
@@ -2698,7 +2710,7 @@ int campaign_crossing(Player *p,Point previous,Point wish,const bool *enabled,Ca
             }
         }
         if(!center || fraction>=nearest)continue;
-        first=i;nearest=fraction;jamb=!clear;
+        first=i;nearest=fraction;jamb=!clear;open=beside;
     }
     if(first<0)return -1;
     const Aperture *a=world.openings+first;Point n=a->exit.normal,o=a->verts[0];
@@ -2707,6 +2719,14 @@ int campaign_crossing(Player *p,Point previous,Point wish,const bool *enabled,Ca
     // Disabled exits have no receiving BSP collision bound to the player. Treat
     // them as closed even during the gap between a panel and its scripted toggle.
     if(jamb || (enabled && !enabled[a->exit.id]) || !doorway_clear(a,p,previous,distance,touch)){
+        if(touch && !touch->slide.x && !touch->slide.z && fabsf(n.y)<.5f){
+            // Leaning on a closed door still leaves the way along it. When one
+            // side of the capsule catches the frame, let it slip to the other.
+            float x=p->position.x-previous.x,z=p->position.z-previous.z,flat=hypotf(n.x,n.z);
+            float along=(z*n.x-x*n.z)/flat,through=fabsf(x*n.x+z*n.z)/flat;
+            if(jamb && open && (along*open>=0 || fabsf(along)<through) && along*open<through*.5f)along=open*through*.5f;
+            touch->slide=(Point){-n.z*along/flat,0,n.x*along/flat};
+        }
         p->position=previous;return CAMPAIGN_CROSS_BLOCKED;
     }
     return first;

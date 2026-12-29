@@ -733,6 +733,15 @@ bool scene_panel_blocks(const Triangle *face,const Player *body,Point target,boo
     // A touching capsule may slide or retreat, while crossing the leaf moves closer.
     return swept<.22f*.22f && swept<before-1.e-8f;
 }
+void scene_wall_way(const Triangle *face,const Player *body,bool airborne,float *closest,Point *way){
+    Point wall[6],from=body->position;unsigned n=body_wall(face,body,airborne,wall);
+    for(unsigned a=0,b=n-1;a<n;b=a++){
+        float ex=wall[a].x-wall[b].x,ez=wall[a].z-wall[b].z,length=ex*ex+ez*ez;
+        float along=length>1.e-12f?fminf(1,fmaxf(0,((from.x-wall[b].x)*ex+(from.z-wall[b].z)*ez)/length)):0;
+        float x=from.x-wall[b].x-along*ex,z=from.z-wall[b].z-along*ez,distance=sqrtf(x*x+z*z);
+        if(distance<*closest && distance>.0001f){*closest=distance;*way=(Point){x/distance,0,z/distance};}
+    }
+}
 bool scene_wall_overlap(unsigned first,unsigned count,const Player *body,bool airborne){
     Point p=body->position;
     for(unsigned i=first;i<first+count;){
@@ -970,6 +979,46 @@ static bool local_corpse_trace(unsigned room,Point start,Point direction,float l
     if(direction.y<0)return landing_support(start,length,hit,true);
     return local_body_trace(room,start,direction,length,hit);
 }
+// The way out of the nearest wall that stops this step.
+static bool wall_ahead(const Player *body,Point to,bool airborne,Point *way){
+    Point from=body->position,lo={fminf(from.x,to.x)-foot_radius,from.y,fminf(from.z,to.z)-foot_radius};
+    Point hi={fmaxf(from.x,to.x)+foot_radius,from.y+1.7f,fmaxf(from.z,to.z)+foot_radius};
+    LocalSet *near=local_blocks(&main_sets,lo,hi);float closest=INFINITY;
+    for(unsigned k=0,total=near?near->count:block_count;k<total;k++){
+        unsigned group=near?near->ids[k]:k;
+        if(!intersects(lo,hi,blocks+group))continue;
+        unsigned limit=(group+1)*BLOCK_SIZE;if(limit>triangle_count)limit=triangle_count;
+        unsigned bits=local_face_mask(near,k,group);
+        for(unsigned i=group*BLOCK_SIZE;bits && i<limit;i++,bits>>=1){
+            if(!(bits&1) || (masks && !(masks[i]&SCENE_BODY)))continue;
+            const Triangle *t=triangles+i;
+            if(fabsf(t->normal_y)>=.62f || !scene_panel_blocks(t,body,to,airborne))continue;
+            scene_wall_way(t,body,airborne,&closest,way);
+        }
+    }
+    if(closest==INFINITY)return false;
+    return true;
+}
+// Two steps along the axes only slide along walls that follow an axis. Any
+// other wall, and the edge of a crate or a door frame, stopped both of them.
+static void slide_past(Player *p,const Player *before,float dx,float dz,bool airborne){
+    float wish=dx*dx+dz*dz,made=(p->position.x-before->position.x)*dx+(p->position.z-before->position.z)*dz;
+    if(made>=.98f*wish)return;
+    float x=dx,z=dz;Point way;
+    for(unsigned i=0;wall_ahead(before,(Point){before->position.x+x,before->position.y,before->position.z+z},airborne,&way);i++){
+        float into=x*way.x+z*way.z;
+        if(i==3 || into>=0)return;
+        // Half a millimetre away from the wall keeps rounding from touching it.
+        x-=(into-.0005f)*way.x;z-=(into-.0005f)*way.z;
+    }
+    // Hardly any way along it: leaning on a wall should not drift.
+    float gain=x*dx+z*dz;
+    if(gain<.02f*wish || gain<made+.01f*wish)return;
+    Player other=*before;bool falling=false;unsigned contacts=body_contact_count;
+    try_step(&other,before->position.x+x,before->position.z+z,airborne,&falling);
+    body_contact_count=contacts;
+    if(!falling && (other.position.x-before->position.x)*dx+(other.position.z-before->position.z)*dz>made)*p=other;
+}
 static void airborne_step(Player *p,Jump *j,float dx,float dz,float dt,float gravity,
                           unsigned room,RoomBodyTrace trace,bool remote){
     float dy=(j->velocity-.5f*gravity*dt)*dt;
@@ -985,8 +1034,10 @@ static void airborne_step(Player *p,Jump *j,float dx,float dz,float dt,float gra
     }
     if(remote){p->position.x+=dx;p->position.z+=dz;}
     else{
+        const Player before=*p;
         if(dx)try_step(p,p->position.x+dx,p->position.z,true,&j->airborne);
         if(dz)try_step(p,p->position.x,p->position.z+dz,true,&j->airborne);
+        if(dx || dz)slide_past(p,&before,dx,dz,true);
     }
     if (dy<=0) {
         Point feet=p->position;feet.y+=.06f;
@@ -1056,8 +1107,10 @@ void scene_move_gravity(Player *p,Jump *j,float dx,float dz,float dt,bool takeof
     if (!j->airborne && !takeoff) {
         // A destroyed or withdrawn support must also release a stationary body.
         if (!dx && !dz) try_step(p,p->position.x,p->position.z,false,&j->airborne);
+        const Player before=*p;
         if (dx) try_step(p,p->position.x+dx,p->position.z,false,&j->airborne);
         if (dz) try_step(p,p->position.x,p->position.z+dz,j->airborne,&j->airborne);
+        if (!j->airborne && (dx || dz)) slide_past(p,&before,dx,dz,false);
         return;
     }
     if (!j->airborne) { j->airborne=true;j->velocity=launch; }

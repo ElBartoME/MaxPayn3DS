@@ -564,6 +564,38 @@ static void test_npc_railing_shortcut(void){
     assert(scene_move_npc_direct(&p,0,.6f) && p.position.z>.2f);
     scene_close();
 }
+static void test_slide_past_edges(void){
+    // A wall across both axes, and the edge of a crate.
+    const Triangle wall[]={
+        {{-9,0,-9},{9,0,9},{9,0,-9},1},{{-9,0,-9},{-9,0,9},{9,0,9},1},
+        {{-4,0,4},{4,2,-4},{4,0,-4},0},{{-4,0,4},{-4,2,4},{4,2,-4},0}
+    },crate[]={
+        {{-9,0,-9},{9,0,9},{9,0,-9},1},{{-9,0,-9},{-9,0,9},{9,0,9},1},
+        {{0,0,0},{0,2,2},{0,0,2},0},{{0,0,0},{0,2,0},{0,2,2},0},
+        {{0,0,0},{2,2,0},{2,0,0},0},{{0,0,0},{0,2,0},{2,2,0},0}
+    };
+    for(unsigned hz=30;hz<=60;hz+=30)for(unsigned air=0;air<2;air++){
+        const float step=5.f/hz;
+        assert(scene_open(wall,4));
+        Player p={.position={-1,air?.5f:0,-1}};Jump j={0};
+        // Towards the wall, 25 degrees off its normal: slide at 5*sin(25).
+        for(unsigned i=0;i<hz;i++){
+            if(air)j=(Jump){.velocity=0,.airborne=true};
+            scene_move_gravity(&p,&j,step*sinf(1.2217f),step*cosf(1.2217f),1.f/hz,false,air?0:20,7.5f);
+        }
+        assert(p.position.x-p.position.z>1.6f && p.position.x+p.position.z<-.22f*1.4142f+.01f);
+        // Leaning straight on it does not drift.
+        Point rest=p.position;
+        for(unsigned i=0;i<hz;i++)scene_move_gravity(&p,&j,step*.7071f,step*.7071f,1.f/hz,false,air?0:20,7.5f);
+        assert(fabsf((p.position.x-rest.x)-(p.position.z-rest.z))<.05f);
+        scene_close();
+        assert(scene_open(crate,6));
+        p=(Player){.position={-1,0,-.12f}};j=(Jump){0};
+        for(unsigned i=0;i<hz;i++)scene_move_gravity(&p,&j,step,0,1.f/hz,false,20,7.5f);
+        assert(p.position.x>1 && p.position.z<=-.2199f);
+        scene_close();
+    }
+}
 static bool boxed_camera(Point start,Point dir,float length,Hit *hit){
     (void)start;(void)dir;
     if(length<.22f)return false;
@@ -812,6 +844,7 @@ int main(void) {
     test_npc_authored_step();
     test_narrow_ledge_support();
     test_npc_railing_shortcut();
+    test_slide_past_edges();
     test_local_candidates();
     // A six-metre fall trigger below the Part II bridge must not reach its deck.
     assert(!trigger_contact((Point){-27.375f,-2.1f,2.48255f},(Point){-27.375f,-8.74985f,2.48255f},6));

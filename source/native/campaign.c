@@ -2970,8 +2970,9 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                 p.position=feet;jump=before_step;
                 Point slide=touch.slide;
                 scene_move_gravity(&p,&jump,slide.x,slide.z,dt,takeoff,game_gravity(),7.5f);
-                if((slide.x || slide.z) && campaign_crossing(&p,feet,slide,director.exits,NULL)!=-1){
-                    // A slide can't silently cross another opening at a corner.
+                // Past a door post the slide can lead through the opening.
+                if(slide.x || slide.z)crossing=campaign_crossing(&p,feet,slide,director.exits,NULL);
+                if(crossing==CAMPAIGN_CROSS_BLOCKED){
                     p.position=feet;jump=before_step;
                     scene_move_gravity(&p,&jump,0,0,dt,takeoff,game_gravity(),7.5f);
                 }
