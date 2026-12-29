@@ -1870,7 +1870,8 @@ static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3
 static void scissor_to(const ScreenRect *r){
     const float width=target_width,height=400,w=width*.5f,h=height*.5f;
     float left=floorf((r->l+1)*w)-1,right=ceilf((r->r+1)*w)+1,low=floorf((r->b+1)*h)-1,high=ceilf((r->t+1)*h)+1;
-    left=fminf(fmaxf(left,0),width-1);right=fmaxf(fminf(right,width),left+1);
+    const float bar=roundf((open_view.l+1)*w);
+    left=fminf(fmaxf(left,bar),width-bar-1);right=fmaxf(fminf(right,width-bar),left+1);
     low=fminf(fmaxf(low,0),height-1);high=fmaxf(fminf(high,height),low+1);
     C3D_SetScissor(GPU_SCISSOR_NORMAL,(u32)left,(u32)low,(u32)right,(u32)high);
 }
