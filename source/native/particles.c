@@ -440,7 +440,9 @@ static void emit_layers(unsigned owner,unsigned id,unsigned room,Point marker,Po
             while(sprites[free_index].age<sprites[free_index].life){
                 if(++free_index==slots)free_index=0;
                 if(free_index==first_slot){
-                    int slot=reclaim_sprite(slots,field,burst!=NULL,anchored);
+                    // Falling snow can fill every slot. A flame must still be seen.
+                    bool flame=!burst && defs[id].kind==1;
+                    int slot=reclaim_sprite(slots,field,burst!=NULL,anchored || flame);
                     if(slot<0)return;
                     free_index=(unsigned)slot;break;
                 }
