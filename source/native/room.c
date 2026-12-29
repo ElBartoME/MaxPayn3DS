@@ -551,7 +551,9 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
                      const Player *p,const Animation *anim,const Mission *mission,const Enemy *cast,bool unarmed,unsigned visible,const Effects *fx) {
     world_depth=(WorldDepth){0};
     C3D_FogLut *sky_fog=mission?NULL:campaign_fog(clip);
-    clear_eye(screen,0xff181818,world_depth.linear_fog!=NULL);
+    // Nothing of the scene reaches the widescreen bars, so they are black from the start.
+    unsigned bars=mission?0:presentation_bar_pixels();
+    clear_eye(screen,bars?0xff000000:0xff181818,world_depth.linear_fog!=NULL);
     if(!mission){
         uint32_t fog_color=__builtin_bswap32(presentation_fog())>>8;
         if(sky_fog){
@@ -573,7 +575,7 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
     Mtx_Multiply(&sky_clip,projection_eye,&sky);
     if (!mission) {
         // Everything of this eye stays between the bars, until they are drawn at its end.
-        campaign_set_bars(presentation_bar_pixels()/240.f,screen->frameBuf.width);
+        campaign_set_bars(bars/240.f,screen->frameBuf.width);
         campaign_draw(projection_location,&combined,&sky_clip,director.exits);
     } else {
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,projection_location,&sky_clip);
@@ -673,12 +675,14 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
     C3D_FogGasMode(GPU_NO_FOG,GPU_PLAIN_DENSITY,false);
     effects_draw(!pause_overlay && (mission || (!director.state[0].dead && campaign_reticle_visible() && director.controls && presentation_value(presentation.visibility)>=.5f)),
                  mission!=NULL);
-    unsigned bars=mission?0:presentation_bar_pixels();
     if(bars){
+        // Two triangles are few enough for the GPU to lose. See keep_pixels.
+        GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_FLUSH,1);
         // The LCD's vertical axis is the render target's X axis.
         unsigned samples=screen->frameBuf.width/240;
         C3D_SetScissor(GPU_SCISSOR_INVERT,bars*samples,0,(240-bars)*samples,400);
         effects_overlay(projection_location,0x000000ff);
+        GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_FLUSH,1);
         C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
     }
     if(!mission && !director.state[0].dead){effects_overlay(projection_location,presentation_fade());effects_overlay(projection_location,presentation_flash());}
