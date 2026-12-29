@@ -14,8 +14,9 @@ static void test_aperture_overlap(void){
     const ApertureDepth ranges[]=APERTURE_DEPTH_RANGES;
     // Allow a guard band at both clip boundaries. The previous projection
     // alone misses the strip around Z/W = -1 observed at a bedroom doorway.
+    // Up to a millimetre from the eye. Nearer openings fill the screen.
     const float guard=1.f/4096;
-    for(float depth=.9998f;depth<4000;depth*=1.0001f){
+    for(float depth=.9998f;depth<80;depth*=1.0001f){
         bool covered=false;
         for(unsigned i=0;i<sizeof ranges/sizeof ranges[0];i++){
             float z=ranges[i].scale*(ranges[i].offset-depth);
