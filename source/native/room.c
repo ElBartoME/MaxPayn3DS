@@ -684,6 +684,7 @@ static void draw_eye(C3D_RenderTarget *screen,const C3D_Mtx *projection_eye,cons
         C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
     }
     if(!mission && !director.state[0].dead){effects_overlay(projection_location,presentation_fade());effects_overlay(projection_location,presentation_flash());}
+    if(!mission)effects_overlay(projection_location,presentation_novel_shade());
     if(pause_overlay)effects_pause(projection_location);
 }
 void room_pause_image(bool dim){

@@ -5,9 +5,11 @@
 #include <string.h>
 Presentation presentation;
 _Static_assert(sizeof(Presentation)==136,"Preserve the checkpoint layout");
-static Tween bars;
+static Tween bars,novel;
 // Xbox globalconfig.txt uses a 0.75 height multiplier on a 240-row image.
 enum { BAR_PIXELS=30, BAR_TICKS=120 };
+// FadeOutTimeToGraphicNovelMode and FadeInTimeFromGraphicNovelMode there.
+#define NOVEL_FADE .25f
 static Tween tween(float a,float b,float seconds) {return (Tween){a,b,0,fmaxf(0,seconds)};}
 float presentation_value(Tween t) {
     float progress=t.duration>0?fminf(1,t.time/t.duration):1;
@@ -56,7 +58,7 @@ bool presentation_open(const char *stage,char chapter[64]) {
             memcpy(chapter,row.chapter,sizeof row.chapter);
             presentation=(Presentation){.fog=row.enabled,.fog_from=row.color,.fog_to=row.color,
                 .fov=tween(1,1,0),.visibility=tween(1,1,0),.fog_near=tween(row.near,row.near,0),.fog_far=tween(row.far,row.far,0)};
-            bars=tween(0,0,0);
+            bars=novel=tween(0,0,0);
             found=true;break;
         }
     }
@@ -94,7 +96,14 @@ void presentation_event(const char *op,const char *const *a,unsigned count,bool 
         presentation.visibility=tween(presentation_value(presentation.visibility),strtof(a[0],NULL)>0?1:0,strtof(a[1],NULL));
     }
 }
+void presentation_novel(bool opening) {novel=opening?tween(0,1,NOVEL_FADE):tween(1,0,NOVEL_FADE);}
+bool presentation_novel_tick(float dt) {
+    novel.time=fminf(novel.duration,novel.time+dt);
+    return novel.time<novel.duration;
+}
+uint32_t presentation_novel_shade(void) {return (uint32_t)lroundf(255*presentation_value(novel));}
 void presentation_tick(float dt) {
+    presentation_novel_tick(dt);
     Tween *tracks[]={&presentation.fov,&presentation.visibility,&presentation.fog_near,&presentation.fog_far,&presentation.fog_mix,&presentation.fade,&bars};
     for(unsigned i=0;i<sizeof tracks/sizeof tracks[0];i++) tracks[i]->time=fminf(tracks[i]->duration,tracks[i]->time+dt);
     presentation.flash_time=fminf(presentation.flash_in+presentation.flash_hold+presentation.flash_out,presentation.flash_time+dt);

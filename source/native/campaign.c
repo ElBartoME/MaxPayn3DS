@@ -1407,6 +1407,17 @@ static void pause_frame(float dt,void *context){
     }
     room_render_campaign(pause->player,pause->animation,view,pause->effects,cast,count,inventory.equipped<0,dt<0?pause->zoom:1);
 }
+// The world stands still while its last picture goes black.
+static void leave_for_novel(CampaignPause *pause){
+    presentation_novel(true);
+    u64 before=svcGetSystemTick();
+    for(bool more=true;more;){
+        bank_tick();
+        u64 now=svcGetSystemTick();
+        more=presentation_novel_tick((float)(now-before)/SYSCLOCK_ARM11);before=now;
+        pause_frame(-1,pause);
+    }
+}
 // Follows the floor from the feet of the body to a point below it. Going there
 // step by step finds steps above the feet without looking through a ceiling,
 // and stops at a drop or at furniture that no stair is as high as.
@@ -2585,7 +2596,10 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
         if(director.novel) {
             async_log_watch(NULL);
             gyro_set_active(false);
+            // A chapter that opens with its novel has shown nothing yet.
+            if(frames)leave_for_novel(&(CampaignPause){.player=&p,.animation=&anim,.effects=&fx,.entry=camera,.zoom=rendered_zoom});
             if(!(ok=read_notes())) break;
+            presentation_novel(false);
             previous=svcGetSystemTick();continue;
         }
         if(director.next_level || director.finished) {

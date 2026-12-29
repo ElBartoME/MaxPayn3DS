@@ -39,5 +39,16 @@ int main(void){
     presentation_restore((Presentation){0},true);
     assert(presentation_bar_pixels()==30);
     assert(presentation_open("test",chapter) && presentation_bar_pixels()==0);
+    // A graphic novel is a quarter of a second away, and so is the way back.
+    assert(!presentation_novel_shade());
+    presentation_novel(true);
+    assert(presentation_novel_tick(.125f) && presentation_novel_shade()==128);
+    assert(!presentation_novel_tick(.2f) && presentation_novel_shade()==255);
+    presentation_novel(false);
+    assert(presentation_novel_shade()==255);
+    presentation_tick(.125f);assert(presentation_novel_shade()==128);
+    presentation_tick(.125f);assert(!presentation_novel_shade());
+    presentation_novel(false);
+    assert(presentation_open("test",chapter) && !presentation_novel_shade());
     puts("Retail widescreen timing, interrupted fades and old checkpoints passed");
 }

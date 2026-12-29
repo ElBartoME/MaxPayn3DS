@@ -22,4 +22,8 @@ float presentation_value(Tween t);
 uint32_t presentation_fog(void);
 uint32_t presentation_fade(void);
 uint32_t presentation_flash(void);
+// The picture goes black before a graphic novel and comes back after it.
+void presentation_novel(bool opening);
+bool presentation_novel_tick(float dt); // True until the change is complete.
+uint32_t presentation_novel_shade(void);
 #endif
