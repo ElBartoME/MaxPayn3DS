@@ -70,6 +70,7 @@ static void stream_reader(void *arg){
             LightLock_Unlock(&read_lock);
             if(!pending)continue;
             bool ok=stream && !fseek(stream,clip->at+start,SEEK_SET) && fread(r->data,1,bytes,stream)==bytes;
+            if(!ok && stream)clearerr(stream);
             LightLock_Lock(&read_lock);r->busy=false;r->ready=ok;r->failed=!ok;LightLock_Unlock(&read_lock);
         }
     }
@@ -275,7 +276,11 @@ static int read_voice(Voice *v,void *out,unsigned bytes){
             if(r->ready){
                 memcpy(v->read_ahead,r->data,r->bytes);v->read_start=r->start;v->read_bytes=r->bytes;
                 r->ready=false;result=1;
-            }else if(r->failed)result=-1;
+            }else if(r->failed){
+                // Nothing starts the level's music again, so it waits and retries.
+                if(v==voices)r->failed=false;
+                else result=-1;
+            }
         }
         LightLock_Unlock(&read_lock);
         if(result<=0){if(!result)request_read(v,v->offset);return result;}

@@ -6,7 +6,7 @@
 #include <pthread.h>
 #include <time.h>
 static atomic_uint disk_reads,main_reads;
-static atomic_bool hold_reads,blocked;
+static atomic_bool hold_reads,blocked,fail_reads;
 static pthread_t game_thread;
 static size_t observed_read(void *p,size_t size,size_t count,FILE *file){
  disk_reads++;
@@ -15,6 +15,7 @@ static size_t observed_read(void *p,size_t size,size_t count,FILE *file){
   blocked=true;
   while(hold_reads){struct timespec wait={0,1000000};nanosleep(&wait,NULL);}
  }
+ if(fail_reads && !pthread_equal(pthread_self(),game_thread))return 0;
  return fread(p,size,count,file);
 }
 #define fread observed_read
@@ -76,6 +77,20 @@ int main(void){
  int16_t expected[SAMPLES];assert(fread(expected,2,SAMPLES,reference)==SAMPLES);fclose(reference);
  assert(!memcmp(expected,voices[0].samples,sizeof expected));
 
+ // A failed read must not end the music: it goes on from the same sample.
+ play(0,long_clip,(Emitter){0},0,1,64*1024,0);fail_reads=true;disk_reads=0;
+ for(unsigned i=0;i<1000 && disk_reads<5;i++){
+  bank_tick();struct timespec wait={0,1000000};nanosleep(&wait,NULL);
+ }
+ assert(disk_reads>=5 && voices[0].clip==long_clip && voices[0].offset==64*1024);
+ fail_reads=false;
+ for(unsigned i=0;i<1000 && voices[0].offset==64*1024;i++){
+  bank_tick();struct timespec wait={0,1000000};nanosleep(&wait,NULL);
+ }
+ reference=fopen("audio.bank","rb");assert(reference && !fseek(reference,long_clip->at+64*1024,SEEK_SET));
+ assert(fread(expected,2,SAMPLES,reference)==SAMPLES);fclose(reference);
+ assert(!main_reads && voices[0].offset>64*1024 && !memcmp(expected,voices[0].samples,sizeof expected));
+
  // What the level asked for outlives any number of rats and footsteps.
  bank_clear();
  bank_sound(0,"projectiles","casehit_generic");const Record *asked=voices[1].clip;assert(asked);
@@ -113,5 +128,6 @@ int main(void){
  bank_close();assert(host_linear_frees==host_linear_allocations);
  printf("All %u retail shot/impact/casing variants play without disk reads or voice reallocation within the 1 MiB cache.\n",variants);
  puts("120 frame ticks stay responsive while streaming FS is blocked; pending music resumes with the original PCM.");
+ puts("Failed reads do not end the music; it resumes with the original PCM.");
  puts("Unaligned positional audio continues across the preload boundary without discarding cached samples.");
 }

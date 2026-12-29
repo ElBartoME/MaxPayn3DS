@@ -2837,10 +2837,11 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
         controlled_scale+=fminf(fabsf(target-controlled_scale),real*.8f/(slowed?.3f:.5f))*((target>controlled_scale)-(target<controlled_scale));
         if(dodge_fade>0){float step=fminf(real,dodge_fade);dodge_scale+=(dodge_target-dodge_scale)*(step/dodge_fade);dodge_fade-=step;}
         float time_scale=player_input?fminf(controlled_scale,dodge_scale):1;
-        bool quiet=slowed || (player_input && dodge_scale<.99f);
-        music_mix=quiet?fmaxf(0,music_mix-real*2):fminf(1,music_mix+real*2);
+        // Only the slow motion Max turns on himself fades the music. A shoot-dodge
+        // slows the game as well, but the original keeps playing over it.
+        music_mix=slowed?fmaxf(0,music_mix-real*2):fminf(1,music_mix+real*2);
         bank_music_level(music_mix);
-        if(quiet){heartbeat+=real;if(heartbeat>=1.25f){bank_sound(0,"menu","slomo_heartbeat");heartbeat=fmodf(heartbeat,1.25f);}}
+        if(slowed){heartbeat+=real;if(heartbeat>=1.25f){bank_sound(0,"menu","slomo_heartbeat");heartbeat=fmodf(heartbeat,1.25f);}}
         else heartbeat=0;
         float dt=real*director.speed*time_scale;
         tick_flashes(dt);
