@@ -257,6 +257,11 @@ void particles_blood(unsigned owner,unsigned room,Point impact,Point direction){
         cursor=(cursor+1)%LIMIT;
     }
 }
+// The converter sorts effects by name. Foam from a fire extinguisher and
+// water from a fire hydrant are named after a fire without burning.
+static bool burning(const Definition *d){
+    return d->kind==1 && !strstr(d->name,"extinguisher") && !strstr(d->name,"hydrant");
+}
 static void emit_at(unsigned owner,unsigned id,unsigned amount,unsigned room,Point origin) {
     const Definition *d=defs+id;
     // Authored flames and smoke keep their emitter shape/lifetime. A nearby
@@ -441,7 +446,7 @@ static void emit_layers(unsigned owner,unsigned id,unsigned room,Point marker,Po
                 if(++free_index==slots)free_index=0;
                 if(free_index==first_slot){
                     // Falling snow can fill every slot. A flame must still be seen.
-                    bool flame=!burst && defs[id].kind==1;
+                    bool flame=!burst && burning(defs+id);
                     int slot=reclaim_sprite(slots,field,burst!=NULL,anchored || flame);
                     if(slot<0)return;
                     free_index=(unsigned)slot;break;
@@ -838,7 +843,7 @@ unsigned particles_hotspots(unsigned room,Point eye,Point pos[2],float power[2])
         if(!defs || p->room!=room || p->life<=p->age || p->life<=0)continue;
         const Definition *d=defs+p->effect;
         bool blast=strstr(d->name,"explos") || strstr(d->name,"blast") || strstr(d->name,"fireball");
-        if(!blast && (d->kind!=1 || strstr(d->name,"smoke") || strstr(d->name,"spark")))continue;
+        if(!blast && (!burning(d) || strstr(d->name,"smoke") || strstr(d->name,"spark")))continue;
         Point q=p->pos;
         float x=q.x-eye.x,y=q.y-eye.y,z=q.z-eye.z,dist=x*x+y*y+z*z;
         if(dist>196)continue;
