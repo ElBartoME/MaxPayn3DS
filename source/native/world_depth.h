@@ -8,6 +8,12 @@
 typedef struct {float scale,offset;} ApertureDepth;
 #define APERTURE_DEPTH_RANGES {{.25f,.998f},{.0001f,1.f}}
 
+// The vertex shader keeps 16 bits of a number. Closer to an opening than the
+// error of a transformed corner, an eye can find the opening behind itself.
+static inline float aperture_rounding(float x,float y,float z){
+    return .001f+(fabsf(x)+fabsf(y)+fabsf(z))*(4.f/65536.f);
+}
+
 // Keep the near rectangle inside the camera sweep when scripts widen the
 // lens. Citro3D's stereo translation is also scaled by tan(fov/2) in world
 // space, so use the same correction for eye spacing, preserving convergence.

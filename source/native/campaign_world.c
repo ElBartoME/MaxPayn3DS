@@ -1842,10 +1842,13 @@ static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3
     // On a stereo threshold one eye can already be inside the adjoining room.
     // Its portal is behind that eye. The parent stencil and opaque world depth
     // still apply while rendering the room occupied by that eye.
-    bool inside=distance<=.0001f && distance>=-.07f &&
+    bool near=distance<=aperture_rounding(eye.x,eye.y,eye.z) && distance>=-.07f &&
         portal_contains(a->verts,a->indices,a->count,n,
                         (Point){eye.x-distance*n.x,eye.y-distance*n.y,eye.z-distance*n.z});
+    bool inside=near && distance<=.0001f;
     if(!opening_rect(a,view,inside,parent,clip,&crosses_eye))return false;
+    // Rounding could drop an opening that touches the eye from its own mask.
+    if(near && crosses_eye)inside=true;
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,view);C3D_SetBufInfo((C3D_BufInfo*)&room->masks.binding);
     native_texture_bind(0,world.textures);native_texture_bind(1,world.textures);
     C3D_StencilTest(true,parent_mask?GPU_EQUAL:GPU_ALWAYS,tag,parent_mask,parent_mask?0xf0:0xff);
