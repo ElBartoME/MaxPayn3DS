@@ -191,6 +191,12 @@ bool item_mesh_load(const char *category,const char *name) {
     if(strcmp(path,"cast/rat.mesh"))index_model(model,total);
     strcpy(model->file,path);model_count++;return true;
 }
+bool item_mesh_bounds(const char *category,const char *name,Point *low,Point *high){
+    char path[96];
+    if(snprintf(path,sizeof path,"%s/%s.mesh",category,name)>=(int)sizeof path)return false;
+    int id=find(path);if(id<0)return false;
+    *low=models[id].low;*high=models[id].high;return true;
+}
 // Rooms in view hold many objects beside and behind the camera.
 static bool outside_view(const Model *m,const C3D_Mtx *matrix){
     for(unsigned i=0;i<4;i++){

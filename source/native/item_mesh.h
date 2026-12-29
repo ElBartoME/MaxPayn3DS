@@ -2,6 +2,7 @@
 #define MP_ITEM_MESH_H
 #include "room.h"
 #include <citro3d.h>
+bool item_mesh_bounds(const char *category,const char *name,Point *low,Point *high);
 bool item_mesh_load(const char *category,const char *name);
 void item_mesh_draw(const char *category,const char *name,int uniform,const C3D_Mtx *matrix);
 void item_weapon_draw(const char *name,int uniform,const C3D_Mtx *hand,unsigned action,float time);

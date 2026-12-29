@@ -27,6 +27,7 @@
 - Draw what lies beyond the second doorway. Long corridors and stairways are cut into several rooms, and everything after the third opening stayed black, such as the bottom of the stairs in Roscoe Street Station.
 - Store the background track of a level in saves, and loops that have no place in the level. After loading, the station, the wind and the city were silent until the next track started. Older saves get the track that belongs closest to where Max stands.
 - Flash the lower screen red when Max is hit, stronger and longer for heavier hits as in the PC game.
+- Lay dropped guns flat on the floor. They kept the angle of their last tumble, which left shotguns half in the ground.
 
 ## 0.4.7 — 2026-12-28
 

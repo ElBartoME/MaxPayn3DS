@@ -1559,6 +1559,42 @@ static void find_shown_items(void){
         shown_items[shown_count++]=(ShownItem){i,category,name};
     }
 }
+// A gun tumbles while it falls. On the floor it is another model that lies on
+// its side, with the barrel along z. Found once after landing, or after loading.
+typedef struct {float age,lift;uint16_t type;bool known;Point right,up,forward;} LyingGun;
+static LyingGun lying_guns[PROJECTILE_LIMIT];
+static void lay_gun(LyingGun *g,const Projectile *p,const char *name){
+    Point low,high,up={0,1,0};
+    if(!item_mesh_bounds("items",name,&low,&high))return;
+    Hit floor;int prop;Point above={p->position.x,p->position.y+.1f,p->position.z};
+    float height=p->position.y-.03f;
+    if(campaign_support_trace(p->room,above,.3f,&floor,&prop) && floor.normal.y>.5f){up=floor.normal;height=floor.point.y;}
+    *g=(LyingGun){.age=p->age,.type=p->type,.known=true,.up=up,.lift=height-low.y+.003f-p->position.y};
+    // Any direction will do, but not through a wall or into the next step.
+    float first=fmodf(p->age*37,6.2831853f),best=-1;
+    above.y=p->position.y+g->lift+.05f;
+    for(unsigned i=0;i<8 && best<1;i++){
+        float yaw=first+i*.7853982f,c=cosf(yaw),s=sinf(yaw);
+        Point along={s,-(up.x*s+up.z*c)/up.y,c};
+        float size=sqrtf(1+along.y*along.y),room=1;along.x/=size;along.y/=size;along.z/=size;
+        for(unsigned end=0;end<2;end++){
+            float reach=end?-low.z:high.z;Hit wall;
+            Point way=end?(Point){-along.x,-along.y,-along.z}:along;
+            if(reach>.01f && campaign_ray_wall(p->room,above,way,reach,&wall,&prop))room=fminf(room,wall.distance/reach);
+        }
+        if(room<=best)continue;
+        best=room;g->forward=along;
+        g->right=(Point){up.y*along.z-up.z*along.y,up.z*along.x-up.x*along.z,up.x*along.y-up.y*along.x};
+    }
+}
+static void lay_guns(void){
+    for(unsigned i=0;i<PROJECTILE_LIMIT;i++){
+        const Projectile *p=campaign_projectiles+i;LyingGun *g=lying_guns+i;bool pickup=false;
+        const char *name=p->active && p->dropped?combat_mesh(p,&pickup):NULL;
+        if(!name || !pickup){g->known=false;continue;}
+        if(!g->known || g->age!=p->age || g->type!=p->type){g->known=false;lay_gun(g,p,name);}
+    }
+}
 void campaign_draw_items(int uniform,const C3D_Mtx *combined) {
     for(unsigned i=0;i<sizeof casings/sizeof *casings;i++){
         const Casing *b=casings+i;
@@ -1591,7 +1627,14 @@ void campaign_draw_items(int uniform,const C3D_Mtx *combined) {
     }
     for(unsigned i=0;i<PROJECTILE_LIMIT;i++) {
         const Projectile *p=campaign_projectiles+i;bool pickup=false;const char *name=combat_mesh(p,&pickup);
-        if(name)draw_item(p->room,p->position,0,0,p->age*4,projectile_folder(name,pickup),name,uniform,combined,NULL,NULL);
+        if(!name)continue;
+        const LyingGun *g=lying_guns+i;
+        if(!pickup || !g->known){draw_item(p->room,p->position,0,0,pickup?0:p->age*4,projectile_folder(name,pickup),name,uniform,combined,NULL,NULL);continue;}
+        C3D_Mtx lying;Mtx_Identity(&lying);Point at=p->position;at.y+=g->lift;
+        lying.r[0]=FVec4_New(g->right.x,g->up.x,g->forward.x,0);
+        lying.r[1]=FVec4_New(g->right.y,g->up.y,g->forward.y,0);
+        lying.r[2]=FVec4_New(g->right.z,g->up.z,g->forward.z,0);
+        draw_item(p->room,at,0,0,0,"items",name,uniform,combined,NULL,&lying);
     }
 }
 void campaign_draw_weapon(unsigned instance,const Animation *animation,int uniform,const C3D_Mtx *body) {
@@ -1612,7 +1655,7 @@ void campaign_draw_weapon(unsigned instance,const Animation *animation,int unifo
     }
 }
 void campaign_prepare_weapon_effects(unsigned visible,unsigned count){
-    find_shown_items();
+    find_shown_items();lay_guns();
     // Actor palettes have now been prepared for this frame. Both eyes share
     // one emission at the very same socket used to draw each weapon.
     for(unsigned instance=0;instance<=count;instance++){
