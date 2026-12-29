@@ -1393,9 +1393,10 @@ static void matrix(C3D_Mtx *out,const float *m) {
 }
 // Determine which neighbouring room also contains a moving mesh. Use the
 // entrance in the receiving room so multiple exits to one room stay distinct.
-static bool through_exit(const Aperture *a,const C3D_Mtx *from,RayBounds home,const float *motion){
+static bool through_exit(const Aperture *a,const C3D_Mtx *from,RayBounds home,const float *before,const float *motion){
     C3D_FVec center=FVec3_New((home.lo.x+home.hi.x)*.5f,(home.lo.y+home.hi.y)*.5f,(home.lo.z+home.hi.z)*.5f);
-    C3D_Mtx moved,local;matrix(&local,motion);Mtx_Multiply(&moved,from,&local);
+    C3D_Mtx moved,local,old;matrix(&local,motion);Mtx_Multiply(&moved,from,&local);
+    if(before){matrix(&local,before);Mtx_Multiply(&old,from,&local);from=&old;}
     C3D_FVec start=Mtx_MultiplyFVecH(from,center),end=Mtx_MultiplyFVecH(&moved,center);
     float half[3]={(home.hi.x-home.lo.x)*.5f,(home.hi.y-home.lo.y)*.5f,(home.hi.z-home.lo.z)*.5f};
     Point n=a->exit.normal,o=a->verts[0];
@@ -1418,7 +1419,23 @@ static bool through_exit(const Aperture *a,const C3D_Mtx *from,RayBounds home,co
 }
 typedef struct {unsigned room;C3D_Mtx from;} MovingRoom;
 static MovingRoom moving_route[128];
-static unsigned trace_moving_rooms(unsigned home,RayBounds box,const float *motion,unsigned target,bool visited[128]){
+// A car that drove round a corner is not on a straight line from its first
+// place. It stays in the rooms it went through until it is back before them.
+static bool still_through(const Aperture *a,unsigned prop,const C3D_Mtx *from,RayBounds box,const float *motion){
+    const GuestMesh *g=world.rooms[a->exit.room].guests;
+    while(g && g->owner!=world.prop_bounds[prop].room)g=g->next;
+    if(!g || !set_contains(&g->props,prop))return false;
+    C3D_Mtx moved,local;matrix(&local,motion);Mtx_Multiply(&moved,from,&local);
+    Point n=a->exit.normal,o=a->verts[0];
+    for(unsigned i=0;i<8;i++){
+        C3D_FVec p=Mtx_MultiplyFVecH(&moved,FVec3_New(i&1?box.hi.x:box.lo.x,i&2?box.hi.y:box.lo.y,i&4?box.hi.z:box.lo.z));
+        if((p.x-o.x)*n.x+(p.y-o.y)*n.y+(p.z-o.z)*n.z<=0)return true;
+    }
+    return false;
+}
+// Before is the pose of the last update, if there was one.
+static unsigned trace_moving_rooms(unsigned prop,const float *before,const float *motion,unsigned target,bool visited[128]){
+    const unsigned home=world.prop_bounds[prop].room;const RayBounds box=world.prop_bounds[prop].box;
     unsigned tail=1;
     visited[home]=true;moving_route[0].room=home;Mtx_Identity(&moving_route[0].from);
     for(unsigned q=0;q<tail;q++){
@@ -1426,7 +1443,9 @@ static unsigned trace_moving_rooms(unsigned home,RayBounds box,const float *moti
         const StageRoom *room=world.rooms+current->room;
         for(unsigned k=0;k<room->info.exits;k++){
             const Aperture *a=room->openings+k;unsigned dest=a->exit.room;
-            if(visited[dest] || !through_exit(a,&current->from,box,motion))continue;
+            if(visited[dest] || !(through_exit(a,&current->from,box,NULL,motion) ||
+               (before && through_exit(a,&current->from,box,before,motion)) ||
+               still_through(a,prop,&current->from,box,motion)))continue;
             C3D_Mtx next;matrix(&next,a->exit.transform);
             moving_route[tail].room=dest;Mtx_Multiply(&moving_route[tail].from,&next,&current->from);
             visited[dest]=true;tail++;
@@ -1440,7 +1459,8 @@ static bool moving_contact_frame(unsigned prop,unsigned from,unsigned to,const f
     // The current pose has not necessarily registered this prop as a guest.
     // Check the same aperture path using the proposed pose.
     bool visited[128]={0};
-    unsigned count=trace_moving_rooms(from,world.prop_bounds[prop].box,motion,to,visited);
+    const float *before=world.prop_bounds[prop].placed && world.prop_bounds[prop].moved?world.prop_bounds[prop].matrix:NULL;
+    unsigned count=trace_moving_rooms(prop,before,motion,to,visited);
     if(!visited[to])return false;
     C3D_Mtx inverse=moving_route[count-1].from;Mtx_Inverse(&inverse);
     C3D_FVec local=Mtx_MultiplyFVecH(&inverse,FVec3_New(center->x,center->y,center->z));
@@ -1573,6 +1593,8 @@ void campaign_update_moving_rooms(void){
         CampaignProp *p=campaign_props+id;
         if(!world.prop_bounds[id].used || (world.prop_bounds[id].placed && world.prop_bounds[id].moved==p->moved &&
            (!p->moved || !memcmp(world.prop_bounds[id].matrix,p->matrix,sizeof p->matrix))))continue;
+        float last[12];const float *before=NULL;
+        if(world.prop_bounds[id].placed && world.prop_bounds[id].moved){memcpy(last,world.prop_bounds[id].matrix,sizeof last);before=last;}
         world.prop_bounds[id].placed=true;world.prop_bounds[id].moved=p->moved;memcpy(world.prop_bounds[id].matrix,p->matrix,sizeof p->matrix);
         unsigned home=world.prop_bounds[id].room;
         // Each portal maps between the coordinate frames of its two rooms. A train can
@@ -1580,7 +1602,7 @@ void campaign_update_moving_rooms(void){
         bool visited[128]={0};
         static const float identity[12]={1,0,0,0,1,0,0,0,1,0,0,0};
         const float *motion=p->moved?p->matrix:identity;
-        unsigned count=trace_moving_rooms(home,world.prop_bounds[id].box,motion,UINT32_MAX,visited);
+        unsigned count=trace_moving_rooms(id,before,motion,UINT32_MAX,visited);
         for(unsigned q=1;q<count;q++){
             const MovingRoom *placed=moving_route+q;
             GuestMesh **ptr=&world.rooms[placed->room].guests;
