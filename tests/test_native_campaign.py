@@ -143,6 +143,10 @@ def verify(source, assets, jobs):
         subprocess.run([runner,assets,stage_id('p1_l2-3'),folder/(stage_id('p1_l2-3')+'.route'),'--scripted-combat'],
                        check=True,capture_output=True,timeout=120)
         print('The wounded junkie waits for his scripted opponent and retargets after the opponent dies')
+        for stage in map(stage_id,('p1_l2b-1','p1_l2-1')):
+            subprocess.run([runner,assets,stage,folder/(stage+'.route'),'--dead-silence'],
+                           check=True,capture_output=True,timeout=120)
+        print('A conversation triggered after its speaker died stays silent; scripted last words still play')
         subprocess.run([runner,assets,stage_id('p1_l3b-1'),folder/(stage_id('p1_l3b-1')+'.route'),'--ambush'],
                        check=True,capture_output=True,timeout=120)
         print('The tenement ambush waits for its alert trigger before arming the pair')

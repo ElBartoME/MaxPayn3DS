@@ -48,6 +48,7 @@ typedef struct {
     Transform *transform;Track *tracks;Affine *frames;
     unsigned nframes,stamp;uint32_t signature,legacy_delta;
     unsigned depth,delivered;
+    unsigned dying; // One past the character whose own death script is running.
     const EntityState *opening_timer;
     uint16_t opening_clip;
     DirectorAction external;
@@ -683,6 +684,12 @@ void director_log_player_death(unsigned owner,const char *cause){
             cause,p->room,p->position.x,p->position.y,p->position.z);
     fflush(director.journal);
 }
+// A conversation can be started by a trigger the player only crosses after
+// killing the speaker. The dead keep the last words in their own death script.
+static bool speechless(unsigned id,const char *op,const char *const *args,unsigned count){
+    return id && id<director.count && (prog.def[id].flags&4) && director.state[id].dead && prog.dying!=id+1 &&
+           count>2 && !strcmp(args[2],"head") && (!strcmp(op,"a_play3dsound") || !strcmp(op,"a_playfloating3dsound"));
+}
 static void execute(const Message *m,unsigned owner) {
 #ifdef MP_AUDIT_MESSAGE
     MP_AUDIT_MESSAGE(m-prog.messages);
@@ -828,6 +835,7 @@ static void execute(const Message *m,unsigned owner) {
             }
         }
     }
+    if(speechless(target,op,args,m->count))return;
     if(prog.external) prog.external(!strcmp(director_text(m->target),"righthandweapon")?owner:target,op,args,m->count);
 }
 static void dispatch_from(unsigned id,enum EventType type,uint16_t key,uint16_t state) {
@@ -931,8 +939,10 @@ static void hit_from(unsigned id,float damage,uint16_t state) {
     director_set_health(id,fmaxf((e->immortal || (!id && director.dodge_immortal))?.01f:0,e->hp-damage));
     if(e->hp>0)return;
     e->dead=true;e->idle=0;e->custom_pose=0;e->pose_seconds=0;
+    unsigned dying=prog.dying;prog.dying=id+1;
     if(prog.def[id].prop!=DIRECTOR_NONE)dispatch_from(id,EV_ENTITY,text_id("do_ondeath"),state);
     if(prog.def[id].flags&4) dispatch(id,EV_DEATH,0);
+    prog.dying=dying;
 }
 void director_hit(unsigned id,float damage) {
     if(id<director.count)hit_from(id,damage,director.state[id].state);

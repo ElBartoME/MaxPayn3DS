@@ -12,8 +12,10 @@ CampaignProp campaign_props[CAMPAIGN_PROPS];
 static const char *root;
 static NavAgent *agents;
 static unsigned training_tips;
+static unsigned spoken; // Lines the scripts gave to a character's head so far.
 static void record_tip(unsigned owner,const char *op,const char *const *args,unsigned count){
  if(agents && owner<director.count)campaign_nav_event(agents+owner,op);
+ if(count>2 && !strcmp(op,"a_play3dsound") && !strcmp(args[2],"head"))spoken++;
  if(!count || strcmp(op,"mphm_printtipalways"))return;
  const char *const required[]={"tip_01","tip_06","tip_12","tip_37","tip_44","tip_49","tip_50","tip_54"};
  for(unsigned i=0;i<sizeof required/sizeof *required;i++)if(!strcmp(args[0],required[i]))training_tips|=1u<<i;
@@ -218,6 +220,29 @@ static bool test_scripted_combat(void){
  if(!junkie->activated || !junkie->hostile || strcmp(director_text(junkie->weapon),"beretta"))return false;
  director_hit(opponent,director.state[opponent].hp);
  return junkie->aim==0;
+}
+
+// Killing the card player before crossing the trigger must cancel his talk.
+// The two gangsters in the finale still say their last words as they die.
+static bool test_dead_silence(void){
+ unsigned talk=director_find("::washer::t_sound"),speaker=director_find("::cardgame::e01");
+ if(talk<director.count){
+  if(speaker>=director.count || director.state[speaker].dead)return false;
+  unsigned before=spoken;director_event(talk,EV_ENTITY,"t_activate");
+  if(spoken!=before+1)return false;
+  director_hit(speaker,director.state[speaker].hp);
+  if(!director.state[speaker].dead)return false;
+  before=spoken;director_event(talk,EV_ENTITY,"t_activate");
+  return spoken==before;
+ }
+ const char *const last[]={"::finito::e01","::finito::e02"};
+ for(unsigned i=0;i<2;i++){
+  unsigned id=director_find(last[i]);if(id>=director.count)return false;
+  EntityState *e=director.state+id;e->invulnerable=e->immortal=false;
+  unsigned before=spoken;director_hit(id,e->hp);
+  if(!e->dead || spoken!=before+1)return false;
+ }
+ return true;
 }
 
 static bool test_cinematic_weapon(void){
@@ -526,7 +551,7 @@ int main(int argc,char **argv){
  if(argc!=4 && !(argc==5 && (!strcmp(argv[4],"--lose-escort") || !strcmp(argv[4],"--lockers") ||
                              !strcmp(argv[4],"--wounds") || !strcmp(argv[4],"--rats") ||
                              !strcmp(argv[4],"--passive-rats") || !strcmp(argv[4],"--scripted-combat") ||
-                             !strcmp(argv[4],"--cinematic-weapon") || !strcmp(argv[4],"--ambush") ||
+                             !strcmp(argv[4],"--dead-silence") || !strcmp(argv[4],"--cinematic-weapon") || !strcmp(argv[4],"--ambush") ||
                              !strcmp(argv[4],"--restaurant") || !strcmp(argv[4],"--fire-meshes") ||
                              !strcmp(argv[4],"--door-edges") || !strcmp(argv[4],"--door-front") ||
                              !strcmp(argv[4],"--door-back") || !strcmp(argv[4],"--manor-door") ||
@@ -569,6 +594,7 @@ int main(int argc,char **argv){
   else if(!strcmp(argv[4],"--rats"))passed=test_rats();
   else if(!strcmp(argv[4],"--passive-rats"))passed=test_passive_rats();
   else if(!strcmp(argv[4],"--scripted-combat"))passed=test_scripted_combat();
+  else if(!strcmp(argv[4],"--dead-silence"))passed=test_dead_silence();
   else if(!strcmp(argv[4],"--cinematic-weapon"))passed=test_cinematic_weapon();
   else if(!strcmp(argv[4],"--ambush"))passed=test_startroom_ambush();
   else if(!strcmp(argv[4],"--restaurant"))passed=test_restaurant();
