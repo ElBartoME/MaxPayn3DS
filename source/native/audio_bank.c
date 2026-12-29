@@ -133,6 +133,9 @@ bool bank_open(void) {
     ready=true;return true;
 fail:bank_close();return false;
 }
+// What a save was playing. It starts with the first frame, not while loading.
+static const Record *resumed;
+static uint32_t resumed_at;
 static void silence(unsigned slot) {
     Voice *v=voices+slot;
     if(ready) ndspChnWaveBufClear(FIRST_CHANNEL+slot);
@@ -145,7 +148,7 @@ void bank_clear(void) {
         for(unsigned i=0;i<record_count;i++)if(prefixes[i].owner)free(prefixes[i].data);
         memset(prefixes,0,record_count*sizeof(*prefixes));
     }
-    prefix_bytes=0;
+    prefix_bytes=0;resumed=NULL;
     free(sounds);sounds=NULL;scene_count=scene_capacity=0;last_tick=0;sample_clock=0;
 }
 void bank_close(void) {
@@ -312,8 +315,13 @@ static void play(unsigned slot,const Record *record,Emitter emitter,float pan,fl
     ndspChnSetRate(FIRST_CHANNEL+slot,22050*(slot?effect_rate:1));ndspChnSetInterp(FIRST_CHANNEL+slot,NDSP_INTERP_LINEAR);
     mix(slot,pan,attenuation);fill(slot);
 }
+bool bank_music_loops(const char *name){
+    char key[80];if(!ready || snprintf(key,sizeof key,"music/%s",name)>=(int)sizeof key)return false;
+    const Record *r=find_clip(key);return r && (r->flags&1);
+}
 void bank_music(const char *name) {
     if(!ready)return;
+    resumed=NULL;
     char key[80];if(snprintf(key,sizeof key,"music/%s",name)>=(int)sizeof key)return;
     if(voices[0].clip && !strcmp(voices[0].clip->key,key))return;
     const Record *r=find_clip(key);
@@ -324,9 +332,11 @@ void bank_music(const char *name) {
 // playing, or was just told to play, goes on from the same place afterwards,
 // and each of the two pieces carries on where it stopped last time.
 static bool interlude;
+static const Record *kept;
+static uint32_t kept_at;
 void bank_interlude(const char *name,float level){
-    static const Record *kept,*piece[2];
-    static uint32_t kept_at,left_at[2];
+    static const Record *piece[2];
+    static uint32_t left_at[2];
     static unsigned which;
     if(!ready)return;
     if(interlude){
@@ -431,22 +441,38 @@ void bank_script_sound(unsigned owner,const char *group,const char *name,Point p
     if(owner>=director.count)return;
     effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone),true},group,name,force_spatial);
 }
-typedef struct {char key[80];Point pos;uint16_t owner,room;uint8_t follow,bone,padding[2];} SavedAmbient;
+// A loop with a place in the level, one without, or the level's music. The music
+// always has an entry, with an empty name for silence and its sample in pos.x.
+enum { SAVED_PLACED,SAVED_PLAIN,SAVED_MUSIC };
+typedef struct {char key[80];Point pos;uint16_t owner,room;uint8_t follow,bone,kind,padding;} SavedAmbient;
 _Static_assert(sizeof(SavedAmbient)==100,"Ambient checkpoint layout");
+static bool plain_loop(const Voice *v){return v->clip && !v->token && (v->clip->flags&1);}
 size_t bank_ambient_size(void){
-    unsigned n=0;for(unsigned i=0;i<scene_count;i++)if(sounds[i].clip->flags&1)n++;
+    unsigned n=1;for(unsigned i=0;i<scene_count;i++)if(sounds[i].clip->flags&1)n++;
+    for(unsigned i=1;i<VOICE_COUNT;i++)n+=plain_loop(voices+i);
     return n*sizeof(SavedAmbient);
 }
 void bank_store_ambient(void *data){
     uint8_t *out=data;
     for(unsigned i=0;i<scene_count;i++){
         const SceneSound *a=sounds+i;if(!(a->clip->flags&1))continue;
-        SavedAmbient saved={.pos=a->emitter.position,.owner=a->emitter.owner,.room=a->emitter.room,.follow=a->emitter.follow,.bone=a->emitter.bone};
+        SavedAmbient saved={.pos=a->emitter.position,.owner=a->emitter.owner,.room=a->emitter.room,.follow=a->emitter.follow,.bone=a->emitter.bone,.kind=a->emitter.spatial?SAVED_PLACED:SAVED_PLAIN};
         memcpy(saved.key,a->clip->key,sizeof saved.key);
         memcpy(out,&saved,sizeof saved);out+=sizeof saved;
     }
+    for(unsigned i=1;i<VOICE_COUNT;i++)if(plain_loop(voices+i)){
+        SavedAmbient saved={.owner=voices[i].emitter.owner,.kind=SAVED_PLAIN};
+        memcpy(saved.key,voices[i].clip->key,sizeof saved.key);
+        memcpy(out,&saved,sizeof saved);out+=sizeof saved;
+    }
+    const Record *track=resumed?resumed:interlude?kept:voices[0].clip;
+    uint32_t at=resumed?resumed_at:interlude?kept_at:voices[0].offset;
+    SavedAmbient saved={.pos={track?at/2:0,0,0},.kind=SAVED_MUSIC};
+    if(track)memcpy(saved.key,track->key,sizeof saved.key);
+    memcpy(out,&saved,sizeof saved);
 }
-bool bank_restore_ambient(const void *data,size_t bytes){
+bool bank_restore_ambient(const void *data,size_t bytes,bool *knows_music){
+    *knows_music=false;
     if(bytes%sizeof(SavedAmbient))return false;
     unsigned count=bytes/sizeof(SavedAmbient);
     SceneSound *restored=count && ready?malloc(count*sizeof(*restored)):NULL;
@@ -457,7 +483,12 @@ bool bank_restore_ambient(const void *data,size_t bytes){
         if(!memchr(s.key,0,sizeof s.key) || s.owner>=director.count || s.follow>1 ||
            !isfinite(s.pos.x) || !isfinite(s.pos.y) || !isfinite(s.pos.z)){free(restored);return false;}
         const Record *r=restored?find_clip(s.key):NULL;
-        if(r && (r->flags&1))restored[used++]=(SceneSound){.clip=r,.emitter={s.owner,s.room,s.pos,true,s.follow!=0,s.bone,false},.start=now,.token=token()};
+        if(s.kind==SAVED_MUSIC){
+            *knows_music=true;resumed=r;
+            resumed_at=r && s.pos.x>=0 && s.pos.x<r->bytes/2?2*(uint32_t)s.pos.x:0;
+            continue;
+        }
+        if(r && (r->flags&1))restored[used++]=(SceneSound){.clip=r,.emitter={s.owner,s.room,s.pos,s.kind==SAVED_PLACED,s.follow!=0,s.bone,false},.start=now,.token=token()};
     }
     for(unsigned i=1;i<VOICE_COUNT;i++)if(voices[i].clip && voices[i].emitter.spatial)silence(i);
     free(sounds);sounds=restored;scene_count=used;scene_capacity=restored?count:0;
@@ -483,6 +514,7 @@ void bank_time_scale(float scale) {
 void bank_tick(void) {
     if(ready && paused && interlude && voices[0].clip){mix(0,0,1);fill(0);}
     if(!ready || paused)return;
+    if(resumed){const Record *r=resumed;resumed=NULL;play(0,r,(Emitter){0},0,1,resumed_at,0);}
     double now=sound_time();
     for(unsigned i=0;i<VOICE_COUNT;i++)if(voices[i].clip && !voices[i].token){mix(i,0,1);fill(i);}
     for(unsigned i=0;i<scene_count;){

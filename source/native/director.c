@@ -863,6 +863,22 @@ void director_preload_sounds(void (*preload)(const char *group,const char *name)
         if(!strcmp(group,"dynamic"))preload(group,director_text(m->args[1]));
     }
 }
+// The next order for a music track from that message on, and the room it is given in.
+const char *director_music(unsigned *message,unsigned *room){
+    for(unsigned i=*message;i<prog.h.messages;i++){
+        const Message *m=prog.messages+i;
+        if(!m->count || strcmp(director_text(m->op),"a_playmusic"))continue;
+        for(unsigned id=0;id<director.count;id++){
+            const EntityDef *d=prog.def+id;
+            for(unsigned j=d->first_event;j<d->first_event+d->events;j++){
+                const Event *e=prog.events+j;
+                if(i<e->first || i-e->first>=e->count)continue;
+                *message=i;*room=d->room;return director_text(m->args[0]);
+            }
+        }
+    }
+    return NULL;
+}
 void director_start(void) {
     for(unsigned i=0;i<director.count;i++) {prog.activator=i;dispatch(i,EV_START,0);}
     prog.activator=0;

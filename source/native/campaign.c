@@ -497,6 +497,7 @@ static bool local_cast(const Player *player,const Camera *camera,const Point *su
     campaign_camera_room(feet,pivot,camera,!follow?NULL:scripted?director.view_exits:director.exits);
     campaign_update_moving_rooms();
     float slope=cast_slope(director.state[0].dead?1.f:presentation_value(presentation.fov));
+    campaign_look_further(camera,slope,director.view_exits);
     int8_t views[CAMPAIGN_VIEWS]={0};
     static CastWindow windows[CAMPAIGN_VIEWS];
     float distance[CAST_SLOTS];const char *names[CAST_SLOTS];unsigned n=0;
@@ -2256,6 +2257,25 @@ static void restore_journal(const Journal *saved,unsigned version) {
     size_t size=sizeof saved->caption;
     copy_text_key(journal_state.caption,size,localization_key_for_saved_text(saved->caption,size));
 }
+// Saves from before the level's own track was stored. Take the one that is
+// started closest to where Max stands.
+static void resume_nearest_music(unsigned room){
+    uint8_t steps[128],queue[128];unsigned head=0,tail=0,best=255;const char *track=NULL;
+    memset(steps,255,sizeof steps);
+    if(room>=sizeof steps)return;
+    steps[room]=0;queue[tail++]=room;
+    while(head<tail){
+        unsigned at=queue[head++];
+        for(unsigned i=0;;i++){
+            const CampaignExit *exit=campaign_room_exit(at,i);if(!exit)break;
+            if(exit->room<sizeof steps && steps[exit->room]==255){steps[exit->room]=steps[at]+1;queue[tail++]=exit->room;}
+        }
+    }
+    unsigned from;const char *name;
+    for(unsigned i=0;(name=director_music(&i,&from))!=NULL;i++)
+        if(from<sizeof steps && steps[from]<best && bank_music_loops(name)){best=steps[from];track=name;}
+    if(track)bank_music(track);
+}
 static bool restore_state(const SaveHeader *h,const Checkpoint *c,Player *p,Jump *j,Animation *a,float *cooldown) {
     if(h->bytes<more_props_size())return false;
     const size_t bytes=h->bytes-more_props_size();
@@ -2297,7 +2317,9 @@ static bool restore_state(const SaveHeader *h,const Checkpoint *c,Player *p,Jump
             for(int g=0;g<GUNS;g++)if(ammo->rounds[g]>guns[g].capacity)return false;
         }
         if(playback && !restore_playback(data+arsenal_size(),c->version))return false;
-        if(!bank_restore_ambient(data+arsenal_size()+playback,bytes-fixed))return false;
+        bool knows_music;
+        if(!bank_restore_ambient(data+arsenal_size()+playback,bytes-fixed,&knows_music))return false;
+        if(!knows_music)resume_nearest_music(st->room);
     }else{
         for(unsigned i=1;i<director.count;i++)if(director.def[i].flags&4){
             int gun=find_gun(director_text(st[i].weapon));equip_npc(i,gun);

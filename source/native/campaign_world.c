@@ -88,7 +88,9 @@ typedef struct {
     uint8_t light[16][3];
 } StageRoom;
 static StageRoom training_light;
-typedef struct {unsigned room,tag,first,second;C3D_Mtx inverse;float yaw;} PortalView;
+// "slot" is the opening in the room of view "parent" that this one looks through.
+// Beyond the second doorway a room shares the stencil of the view before it.
+typedef struct {unsigned room,tag,parent,slot;C3D_Mtx inverse;float yaw;} PortalView;
 static struct {
     FILE *file;
     Header h;
@@ -101,7 +103,7 @@ static struct {
     StageRoom *rooms;
     uint8_t blast_passable[(CAMPAIGN_PROPS+7)/8];
     PortalView views[CAMPAIGN_VIEWS];
-    unsigned view_count;
+    unsigned view_count,near_views;
     uint8_t first_view[128],next_view[CAMPAIGN_VIEWS];
     bool prepared,collision_ready;
     RoomInfo info;
@@ -1133,6 +1135,13 @@ static bool read_surfaces(const char *stage){
     }
     ok=ok && ftell(f)==(long)offsets[h.rooms] && fgetc(f)==EOF;fclose(f);return ok;
 }
+static void link_views(void){
+    memset(world.first_view,255,sizeof world.first_view);
+    for(unsigned v=world.view_count;v--;){
+        unsigned id=world.views[v].room;
+        world.next_view[v]=world.first_view[id];world.first_view[id]=v;
+    }
+}
 static void build_views(const unsigned path[2]){
     unsigned room=world.current;PortalView *root=world.views;
     *root=(PortalView){0};Mtx_Identity(&root->inverse);
@@ -1147,7 +1156,7 @@ static void build_views(const unsigned path[2]){
     for(unsigned i=0;i<r->info.exits;i++){
         Aperture *a=r->openings+i;
         PortalView *v=world.views+world.view_count++;
-        *v=(PortalView){.room=a->exit.room,.tag=i+1,.first=i,.yaw=root->yaw+a->yaw};
+        *v=(PortalView){.room=a->exit.room,.tag=i+1,.slot=i,.yaw=root->yaw+a->yaw};
         Mtx_Multiply(&v->inverse,&root->inverse,&a->inverse);
     }
     for(unsigned i=0;i<r->info.exits;i++){
@@ -1155,15 +1164,11 @@ static void build_views(const unsigned path[2]){
         for(unsigned j=0;j<next->info.exits;j++){
             Aperture *b=next->openings+j;if(b->exit.room==room || b->exit.room==a->exit.room)continue;
             PortalView *v=world.views+world.view_count++;
-            *v=(PortalView){.room=b->exit.room,.tag=(i+1)|((j+1)<<4),.first=i,.second=j,.yaw=world.views[i+1].yaw+b->yaw};
+            *v=(PortalView){.room=b->exit.room,.tag=(i+1)|((j+1)<<4),.parent=i+1,.slot=j,.yaw=world.views[i+1].yaw+b->yaw};
             Mtx_Multiply(&v->inverse,&world.views[i+1].inverse,&b->inverse);
         }
     }
-    memset(world.first_view,255,sizeof world.first_view);
-    for(unsigned v=world.view_count;v--;){
-        unsigned id=world.views[v].room;
-        world.next_view[v]=world.first_view[id];world.first_view[id]=v;
-    }
+    world.near_views=world.view_count;link_views();
 }
 
 static bool upper_landing_wall(const Player *body,Point target,bool airborne);
@@ -1216,12 +1221,14 @@ void campaign_camera_room(const Point *feet,Point pivot,const Camera *cam,const 
 unsigned campaign_view_count(void){return world.view_count;}
 unsigned campaign_first_view(unsigned room){return room<world.h.rooms?world.first_view[room]:255;}
 unsigned campaign_next_view(unsigned view){return world.next_view[view];}
+static const Aperture *view_opening(unsigned view){
+    const PortalView *v=world.views+view;return world.rooms[world.views[v->parent].room].openings+v->slot;
+}
 bool campaign_view_enabled(unsigned view,const bool *enabled){
     if(view>=world.view_count)return false;
     if(!view || !enabled)return true;
-    const PortalView *v=world.views+view;
-    const Aperture *a=world.rooms[world.views[0].room].openings+v->first;
-    return enabled[a->exit.id] && (v->tag<16 || enabled[world.rooms[a->exit.room].openings[v->second].exit.id]);
+    for(;view;view=world.views[view].parent)if(!enabled[view_opening(view)->exit.id])return false;
+    return true;
 }
 static bool cast_opening(const PortalView *parent,unsigned opening,const Camera *camera,CastWindow *clip){
     const Aperture *a=world.rooms[parent->room].openings+opening;
@@ -1240,8 +1247,49 @@ bool campaign_cast_view(unsigned view,const Camera *camera,float slope,CastWindo
     *clip=cast_window(slope);
     if(!view || view>=world.view_count)return true;
     const PortalView *v=world.views+view;
-    return cast_opening(world.views,v->first,camera,clip) &&
-           (v->tag<16 || cast_opening(world.views+v->first+1,v->second,camera,clip));
+    if(v->parent && !campaign_cast_view(v->parent,camera,slope,clip))return false;
+    return cast_opening(world.views+v->parent,v->slot,camera,clip);
+}
+// Whether some of an opening lies before the camera, and it looks at the side
+// that faces the room. The margins cover both eyes on a threshold.
+static bool opening_ahead(const PortalView *parent,const Aperture *a,const Camera *camera){
+    Point p=a->verts[0],n=a->exit.normal;
+    C3D_FVec from=Mtx_MultiplyFVecH(&parent->inverse,FVec3_New(p.x,p.y,p.z)),
+             to=Mtx_MultiplyFVecH(&parent->inverse,FVec3_New(p.x+n.x,p.y+n.y,p.z+n.z));
+    if((camera->eye.x-from.x)*(to.x-from.x)+(camera->eye.y-from.y)*(to.y-from.y)+(camera->eye.z-from.z)*(to.z-from.z)<-.25f)return false;
+    for(unsigned i=0;i<a->exit.points;i++){
+        p=a->verts[i];C3D_FVec v=Mtx_MultiplyFVecH(&parent->inverse,FVec3_New(p.x,p.y,p.z));
+        if((v.x-camera->eye.x)*camera->forward.x+(v.y-camera->eye.y)*camera->forward.y+(v.z-camera->eye.z)*camera->forward.z>-.25f)return true;
+    }
+    return false;
+}
+// Long corridors and stairways are cut into several rooms. The first two
+// doorways in every direction are always followed. From there on, only those
+// the camera can see are, for as far as the openings line up.
+void campaign_look_further(const Camera *camera,float slope,const bool *enabled){
+    unsigned had=world.view_count;world.view_count=world.near_views;
+    for(unsigned from=1;from<world.view_count && world.view_count<CAMPAIGN_VIEWS;from++){
+        const PortalView *parent=world.views+from;if(parent->tag<16)continue;
+        const StageRoom *r=world.rooms+parent->room;CastWindow seen;bool looked=false;
+        for(unsigned i=0;i<r->info.exits && world.view_count<CAMPAIGN_VIEWS;i++){
+            const Aperture *a=r->openings+i;bool back=false;
+            if(enabled && !enabled[a->exit.id])continue;
+            for(unsigned v=from;!back;v=world.views[v].parent){back=world.views[v].room==a->exit.room;if(!v)break;}
+            if(back)continue;
+            if(!looked){
+                looked=true;
+                bool ahead=true;
+                for(unsigned v=from;v && ahead;v=world.views[v].parent)ahead=opening_ahead(world.views+world.views[v].parent,view_opening(v),camera);
+                if(!ahead || !campaign_view_enabled(from,enabled) || !campaign_cast_view(from,camera,slope,&seen))break;
+            }
+            CastWindow through=seen;
+            if(!opening_ahead(parent,a,camera) || !cast_opening(parent,i,camera,&through))continue;
+            PortalView *v=world.views+world.view_count++;
+            *v=(PortalView){.room=a->exit.room,.tag=parent->tag,.parent=from,.slot=i,.yaw=parent->yaw+a->yaw};
+            Mtx_Multiply(&v->inverse,&parent->inverse,&a->inverse);
+        }
+    }
+    if(had!=world.near_views || world.view_count!=world.near_views)link_views();
 }
 const char *campaign_surface(unsigned face){return campaign_room_surface(world.current,face);}
 const char *campaign_room_surface(unsigned room,unsigned face){
@@ -1569,11 +1617,10 @@ static bool outside_view(const RayBounds *bounds,const C3D_FVec planes[4]) {
     return false;
 }
 typedef struct {float l,r,b,t;} ScreenRect;
-static ScreenRect eye_rects[256];
-static bool eye_views[256];
+static ScreenRect eye_rects[CAMPAIGN_VIEWS];
+static bool eye_views[CAMPAIGN_VIEWS];
 const C3D_Mtx *campaign_visible_transform(unsigned view){
-    const PortalView *v=world.views+view;
-    return eye_views[v->tag]?&v->inverse:NULL;
+    return eye_views[view]?&world.views[view].inverse:NULL;
 }
 // The black bars of a cutscene cover a quarter of the picture. Draw nothing there.
 static ScreenRect open_view={-1,1,-1,1};
@@ -1624,7 +1671,7 @@ static void view_planes(C3D_FVec planes[4],const C3D_Mtx *view,const ScreenRect 
 // Whether this eye can see any of a box through the openings of that view.
 bool campaign_box_visible(unsigned view,const C3D_Mtx *clip,Point low,Point high){
     C3D_FVec planes[4];
-    view_planes(planes,clip,&eye_rects[world.views[view].tag]);
+    view_planes(planes,clip,&eye_rects[view]);
     return !outside_view(&(RayBounds){low,high},planes);
 }
 // In 3D the GPU can lose the pixels of a small batch while they still wait in
@@ -1741,14 +1788,14 @@ void campaign_queue_translucent(int loc,const C3D_Mtx *view,const bool *enabled)
         if(!(world.draw_modes&(1u<<mode)))continue;
         for(unsigned i=0;i<world.view_count;i++){
             const PortalView *v=world.views+i;const StageRoom *r=world.rooms+v->room;
-            if(!eye_views[v->tag] || !campaign_view_enabled(i,enabled))continue;
+            if(!eye_views[i] || !campaign_view_enabled(i,enabled))continue;
             bool any=r->geometry.modes&(1u<<mode);
             for(GuestMesh *g=r->guests;!any && g;g=g->next)any=g->inside.count && (world.rooms[g->owner].geometry.modes&(1u<<mode));
             if(!any)continue;
             if(mode==3 && !(world.beacon_color=particles_police_color(v->room)))continue;
             world.blend_view=i;
             C3D_Mtx m;Mtx_Multiply(&m,view,&v->inverse);
-            draw_room(r,loc,&m,mode,&eye_rects[v->tag]);
+            draw_room(r,loc,&m,mode,&eye_rects[i]);
         }
     }
 }
@@ -1770,9 +1817,26 @@ void draw_aperture(int uniform,const C3D_Mtx *view,unsigned first,unsigned count
     }
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,uniform,view);
 }
+// The part of its parent's rectangle that an opening covers.
+static bool opening_rect(const Aperture *a,const C3D_Mtx *view,bool inside,const ScreenRect *parent,ScreenRect *clip,bool *crossing){
+    unsigned outside=31;bool crosses_eye=false;ScreenRect box={1,-1,1,-1};
+    for(unsigned j=0;j<a->exit.points;j++){
+        Point p=a->verts[j];C3D_FVec v=Mtx_MultiplyFVecH(view,FVec3_New(p.x,p.y,p.z));
+        outside&=(v.x<parent->l*v.w)|((v.x>parent->r*v.w)<<1)|((v.y<parent->b*v.w)<<2)|((v.y>parent->t*v.w)<<3)|((v.w<=0)<<4);
+        if(v.z<=-v.w || v.w<=0){crosses_eye=true;continue;}
+        float inv=1/v.w,x=v.x*inv,y=v.y*inv;
+        box.l=fminf(box.l,x);box.r=fmaxf(box.r,x);box.b=fminf(box.b,y);box.t=fmaxf(box.t,y);
+    }
+    *crossing=crosses_eye;
+    if(outside && !inside)return false;
+    // If the eye cuts the polygon, projection can be unbounded on either side.
+    *clip=inside || crosses_eye?*parent:(ScreenRect){fmaxf(parent->l,box.l-.005f),fminf(parent->r,box.r+.005f),
+                                          fmaxf(parent->b,box.b-.005f),fminf(parent->t,box.t+.005f)};
+    return clip->l<=clip->r && clip->b<=clip->t;
+}
 static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3D_Mtx *view,Point eye,unsigned tag,unsigned parent_mask,
                         const ScreenRect *parent,ScreenRect *clip){
-    unsigned outside=31;bool crosses_eye=false;ScreenRect box={1,-1,1,-1};
+    bool crosses_eye;
     Point n=a->exit.normal,p0=a->verts[0];
     float distance=(eye.x-p0.x)*n.x+(eye.y-p0.y)*n.y+(eye.z-p0.z)*n.z;
     // On a stereo threshold one eye can already be inside the adjoining room.
@@ -1781,18 +1845,7 @@ static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3
     bool inside=distance<=.0001f && distance>=-.07f &&
         portal_contains(a->verts,a->indices,a->count,n,
                         (Point){eye.x-distance*n.x,eye.y-distance*n.y,eye.z-distance*n.z});
-    for(unsigned j=0;j<a->exit.points;j++){
-        Point p=a->verts[j];C3D_FVec v=Mtx_MultiplyFVecH(view,FVec3_New(p.x,p.y,p.z));
-        outside&=(v.x<parent->l*v.w)|((v.x>parent->r*v.w)<<1)|((v.y<parent->b*v.w)<<2)|((v.y>parent->t*v.w)<<3)|((v.w<=0)<<4);
-        if(v.z<=-v.w || v.w<=0){crosses_eye=true;continue;}
-        float inv=1/v.w,x=v.x*inv,y=v.y*inv;
-        box.l=fminf(box.l,x);box.r=fmaxf(box.r,x);box.b=fminf(box.b,y);box.t=fmaxf(box.t,y);
-    }
-    if(outside && !inside)return false;
-    // If the eye cuts the polygon, projection can be unbounded on either side.
-    *clip=inside || crosses_eye?*parent:(ScreenRect){fmaxf(parent->l,box.l-.005f),fminf(parent->r,box.r+.005f),
-                                          fmaxf(parent->b,box.b-.005f),fminf(parent->t,box.t+.005f)};
-    if(clip->l>clip->r || clip->b>clip->t)return false;
+    if(!opening_rect(a,view,inside,parent,clip,&crosses_eye))return false;
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,view);C3D_SetBufInfo((C3D_BufInfo*)&room->masks.binding);
     native_texture_bind(0,world.textures);native_texture_bind(1,world.textures);
     C3D_StencilTest(true,parent_mask?GPU_EQUAL:GPU_ALWAYS,tag,parent_mask,parent_mask?0xf0:0xff);
@@ -1821,6 +1874,22 @@ static void scissor_to(const ScreenRect *r){
 static void scissor_open(void){
     if(open_view.l>-1)scissor_to(&open_view);else C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
 }
+// These openings leave no mark in the stencil. The walls around them are nearer
+// than what lies behind, and the scissor cuts to the rectangle they cover.
+static void draw_far_views(unsigned from,int loc,const C3D_Mtx *view,const bool *enabled){
+    for(unsigned i=world.near_views;i<world.view_count;i++){
+        const PortalView *v=world.views+i;
+        // Parents come before their children in the list.
+        bool below=false;for(unsigned p=v->parent;p && !below;p=world.views[p].parent)below=p==from;
+        if(!below || !eye_views[v->parent] || (enabled && !enabled[view_opening(i)->exit.id]))continue;
+        C3D_Mtx placed;Mtx_Multiply(&placed,view,&world.views[v->parent].inverse);
+        bool crossing;ScreenRect rect;
+        if(!opening_rect(view_opening(i),&placed,false,&eye_rects[v->parent],&rect,&crossing))continue;
+        eye_views[i]=true;eye_rects[i]=rect;
+        Mtx_Multiply(&placed,view,&v->inverse);
+        scissor_to(&rect);draw_room(world.rooms+v->room,loc,&placed,0,&rect);
+    }
+}
 void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *enabled) {
     scissor_open();
     C3D_StencilTest(false,GPU_ALWAYS,0,255,0);
@@ -1838,7 +1907,8 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
     world_map(0);
     memset(eye_views,0,sizeof eye_views);eye_views[0]=true;eye_rects[0]=open_view;
     StageRoom *current=world.rooms+world.views[0].room;
-    C3D_Mtx root;Mtx_Multiply(&root,view,&world.views[0].inverse);view=&root;
+    C3D_Mtx root;Mtx_Multiply(&root,view,&world.views[0].inverse);
+    const C3D_Mtx *placed_view=view;view=&root;
     C3D_Mtx inverse=root;Mtx_Inverse(&inverse);
     C3D_FVec origin=Mtx_MultiplyFVec4(&inverse,FVec4_New(0,0,1,0));
     Point eye={origin.x/origin.w,origin.y/origin.w,origin.z/origin.w};
@@ -1846,7 +1916,7 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
     for(unsigned i=0;i<current->info.exits;i++){
         const Aperture *a=current->openings+i;unsigned tag=i+1;ScreenRect first;
         if((enabled && !enabled[a->exit.id]) || !portal_mask(current,a,loc,view,eye,tag,0,&open_view,&first))continue;
-        eye_views[tag]=true;eye_rects[tag]=first;
+        eye_views[tag]=true;eye_rects[tag]=first; // Its view has the same number.
         C3D_Mtx parent;Mtx_Multiply(&parent,view,&a->inverse);
         Point next_eye=apply(a->exit.transform,eye);
         scissor_to(&first);
@@ -1856,10 +1926,12 @@ void campaign_draw(int loc,const C3D_Mtx *view,const C3D_Mtx *sky,const bool *en
             if(b->exit.room==world.views[0].room || b->exit.room==a->exit.room || (enabled && !enabled[b->exit.id]))continue;
             ScreenRect second;
             if(!portal_mask(next,b,loc,&parent,next_eye,tag|((j+1)<<4),15,&first,&second))continue;
-            unsigned child_tag=tag|((j+1)<<4);eye_views[child_tag]=true;eye_rects[child_tag]=second;
+            unsigned far=tag+1;while(far<world.near_views && (world.views[far].parent!=tag || world.views[far].slot!=j))far++;
+            eye_views[far]=true;eye_rects[far]=second;
             C3D_Mtx child;Mtx_Multiply(&child,&parent,&b->inverse);
             scissor_to(&second);
             draw_room(world.rooms+b->exit.room,loc,&child,0,&second);
+            draw_far_views(far,loc,placed_view,enabled);
             scissor_to(&first);
         }
         scissor_open();
@@ -1889,8 +1961,7 @@ static unsigned cinematic_rider_view(unsigned view,Point feet){
     Point start=support.local;start.y+=.65f;feet.y+=.65f;
     while(view){
         const PortalView *v=world.views+view;
-        unsigned parent=v->tag<16?0:v->first+1;
-        unsigned slot=parent?v->second:v->first;
+        unsigned parent=v->parent,slot=v->slot;
         unsigned parent_room=world.views[parent].room;
         const Aperture *a=world.rooms[parent_room].openings+slot;
         Point from=campaign_from_room_neighbour(parent_room,slot,start);
@@ -1913,8 +1984,7 @@ unsigned campaign_body_view(unsigned view,Point feet,bool crouched){
         if(rider!=view)return rider;
     }
     const PortalView *v=world.views+view;
-    unsigned parent=v->tag<16?0:v->first+1;
-    const Aperture *a=world.rooms[world.views[parent].room].openings+(parent?v->second:v->first);
+    unsigned parent=v->parent;const Aperture *a=view_opening(view);
     C3D_FVec pos=Mtx_MultiplyFVecH(&a->inverse,FVec3_New(feet.x,feet.y,feet.z));
     Point n=a->exit.normal,o=a->verts[0];
     for(unsigned k=0;k<3;k++){
@@ -1939,8 +2009,7 @@ unsigned campaign_lying_view(unsigned view,Point feet,Point head){
     }
     while(view && view<world.view_count){
         const PortalView *v=world.views+view;
-        unsigned parent=v->tag<16?0:v->first+1;
-        const Aperture *a=world.rooms[world.views[parent].room].openings+(parent?v->second:v->first);
+        unsigned parent=v->parent;const Aperture *a=view_opening(view);
         Point n=a->exit.normal,o=a->verts[0];bool out=false;
         for(unsigned i=0;i<24;i++){
             C3D_FVec p=Mtx_MultiplyFVecH(&a->inverse,FVec3_New(body[i].x,body[i].y,body[i].z));

@@ -19,7 +19,8 @@ void bank_scene_sound(unsigned owner,const char *group,const char *name,Point so
 void bank_listener(unsigned room,Point position,float yaw);
 size_t bank_ambient_size(void);
 void bank_store_ambient(void *data);
-bool bank_restore_ambient(const void *data,size_t bytes);
+bool bank_restore_ambient(const void *data,size_t bytes,bool *knows_music);
+bool bank_music_loops(const char *name);
 void bank_attached_sound(unsigned owner,const char *group,const char *name,Point position,bool follow,bool force_spatial,const char *bone);
 void bank_script_sound(unsigned owner,const char *group,const char *name,Point position,bool follow,bool force_spatial,const char *bone);
 void bank_stop_spatial(unsigned owner,const char *bone);

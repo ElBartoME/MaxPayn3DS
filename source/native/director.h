@@ -71,6 +71,7 @@ bool director_signature_matches(uint32_t value);
 // after another version of the game was opened.
 bool director_stage_matches(const char *stage,uint32_t value);
 bool director_valid_state(void);
+const char *director_music(unsigned *message,unsigned *room);
 void director_preload_sounds(void (*preload)(const char *group,const char *name));
 void director_start(void);
 void director_hold_opening_controls(void);

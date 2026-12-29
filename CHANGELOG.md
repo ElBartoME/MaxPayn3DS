@@ -24,6 +24,8 @@
 - Play voices and explosions to the end. Rats, footsteps and falling debris pushed them out, such as the distant bomb and Max's line after it in Part I, Chapter 2.
 - Let a character who executes another in a scene hit with the first round. In Part I, Chapter 2 the first shot went past the victim, who died five seconds later.
 - Turn a character who has been sent somewhere to the direction that place faces, as the original does. The man with the shotgun below the old stairs in Part I, Chapter 2 stood with his back to them and noticed Max only from two metres away.
+- Draw what lies beyond the second doorway. Long corridors and stairways are cut into several rooms, and everything after the third opening stayed black, such as the bottom of the stairs in Roscoe Street Station.
+- Store the background track of a level in saves, and loops that have no place in the level. After loading, the station, the wind and the city were silent until the next track started. Older saves get the track that belongs closest to where Max stands.
 
 ## 0.4.7 — 2026-12-28
 

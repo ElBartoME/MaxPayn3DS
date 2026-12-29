@@ -50,10 +50,13 @@ static void verify_spatial_stops(void){
     assert(scene_count==3);
     float pan,level;
     assert(sound_levels(&sounds[0].emitter,&pan,&level) && pan>0);
-    uint8_t saved[3*sizeof(SavedAmbient)];
+    // The music always has an entry, also when there is none.
+    uint8_t saved[4*sizeof(SavedAmbient)];bool knows_music=false;
     assert(bank_ambient_size()==sizeof saved);
     bank_store_ambient(saved);
-    assert(bank_restore_ambient(saved,sizeof saved));
+    assert(bank_restore_ambient(saved,sizeof saved,&knows_music) && knows_music && scene_count==3 && !resumed);
+    // Saves from before the music was stored end with the last placed loop.
+    assert(bank_restore_ambient(saved,3*sizeof(SavedAmbient),&knows_music) && !knows_music && scene_count==3);
     voices[1]=(Voice){.clip=&loop,.emitter=sounds[0].emitter};
     voices[2]=(Voice){.clip=&loop,.emitter=sounds[1].emitter};
     voices[3]=(Voice){.clip=&loop,.emitter={.owner=0}};
@@ -62,6 +65,39 @@ static void verify_spatial_stops(void){
     bank_stop_spatial(0,"");
     assert(scene_count==1 && sounds[0].emitter.owner==1 && !voices[2].clip && voices[3].clip);
     bank_clear();ready=false;
+}
+
+// A level's own track, and a loop without a place, go on after loading.
+static void verify_saved_music(void){
+    static Record loops[3]={
+        {.key="ambient/hum",.bytes=8192,.flags=1,.gain=1},
+        {.key="music/house",.bytes=1<<20,.flags=1,.gain=1},
+        {.key="music/max_payne",.bytes=1<<20,.flags=1,.gain=1}
+    };
+    static int16_t samples[2][SAMPLES*BUFFERS];
+    static EntityState entity[1];director.state=entity;director.count=1;
+    records=loops;record_count=3;ready=true;
+    voices[0]=(Voice){.clip=loops+1,.offset=123456,.samples=samples[0]};
+    voices[1]=(Voice){.clip=loops,.samples=samples[1]};
+    uint8_t saved[2*sizeof(SavedAmbient)];bool knows_music;
+    for(unsigned menu=0;menu<2;menu++){
+        if(menu)bank_interlude("max_payne",1); // The level's track, not the menu's.
+        memset(saved,0,sizeof saved);
+        assert(bank_ambient_size()==sizeof saved);bank_store_ambient(saved);
+        if(menu)bank_interlude(NULL,1);
+        bank_clear();assert(!voices[0].clip && !voices[1].clip);
+        assert(bank_restore_ambient(saved,sizeof saved,&knows_music) && knows_music);
+        assert(!voices[0].clip && scene_count==1 && !sounds[0].emitter.spatial);
+        // Saving again before the first frame keeps the same track.
+        uint8_t again[sizeof saved];assert(bank_ambient_size()==sizeof again);
+        bank_store_ambient(again);assert(!memcmp(saved,again,sizeof saved));
+        bank_tick();
+        assert(voices[0].clip==loops+1 && voices[0].offset==123456 && voices[1].clip==loops && !resumed);
+    }
+    // Another track ordered in the meantime wins.
+    assert(bank_restore_ambient(saved,sizeof saved,&knows_music));bank_music("max_payne");bank_tick();
+    assert(voices[0].clip==loops+2);
+    bank_clear();voices[0].samples=voices[1].samples=NULL;records=NULL;record_count=0;ready=false;
 }
 
 static void verify_interludes(void){
@@ -102,6 +138,7 @@ int main(void){
     verify_resident_loop();
     verify_spatial_stops();
     verify_interludes();
+    verify_saved_music();
     static Record clips[]={
         {.key="dialog/line",.at=100,.bytes=32,.gain=1,.flags=VOICE_EN},
         {.key="dialog/line",.at=200,.bytes=32,.gain=1,.flags=VOICE_RU},
