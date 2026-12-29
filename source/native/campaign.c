@@ -985,7 +985,7 @@ static void finish_weapon_step(unsigned id,Animation *a,Clip previous){
 static float animation_logical_time(const AnimationTimeline *t){
     return t->stage==1?t->current.time-t->current.origin-t->seconds:t->current.time;
 }
-static void motion_timeline(MotionStyle *s,const Animation *a,unsigned gait,unsigned action,unsigned secondary,bool whole,float dt,float gait_dt,float *gait_time,float *action_time){
+static void motion_timeline(MotionStyle *s,const Animation *a,unsigned gait,unsigned cues,unsigned action,unsigned secondary,bool whole,bool same_dive,float dt,float gait_dt,float *gait_time,float *action_time){
     ActorTimeline *t=&s->timeline;
     unsigned lower=a->scripted?a->scripted:secondary?s->shoot_dive[0]:gait;
     unsigned upper=a->scripted?a->scripted:whole || secondary || a->gait==JUMP || a->gait==FALL?lower:action?action:lower;
@@ -995,6 +995,7 @@ static void motion_timeline(MotionStyle *s,const Animation *a,unsigned gait,unsi
     float delta[2]={gait_dt,gait_dt};
     if(action && upper==action && t->source[0]==upper && supplied[0]>=t->input[0])delta[0]=supplied[0]-t->input[0];
     bool initialized=t->active,separated=t->source[0]!=t->source[1];
+    unsigned last_lower=t->source[1];
     // Follow the requested lower clip before either layer takes this tick.
     // Copying its advanced time makes the torso lead by a frame after an action.
     AnimationTimeline lower_entry=t->layer[1];
@@ -1018,9 +1019,18 @@ static void motion_timeline(MotionStyle *s,const Animation *a,unsigned gait,unsi
                 // A scripted pose can return mid-clip after a walk. Its frame
                 // messages have already advanced on the director's clock.
                 float start=(a->scripted || restart)?fmaxf(0,supplied[layer]):0;
+                // A landing covers an attack or a reload that is still going on.
+                // It carries on afterwards. From the start it would fire again.
+                if(!layer && !restart && !a->scripted && action && upper==action && s->cursor[1].clip==action){
+                    mode=1;start=fmaxf(s->cursor[1].time,supplied[layer]);
+                    start=pose_bank_loops(clip)?pose_bank_wrap_time(clip,start):fminf(source.end,start);
+                    if(pose_bank_loops(clip))s->cursor[1].time=start;
+                }
+                // A wound or another weapon only changes how the dive looks.
+                if(same_dive && clock->clip==last_lower && clip==lower && mode!=3)mode=2;
                 animation_request(clock,source,mode,start,pose_transition_rule(clip)->seconds,&lower_entry);
                 if(layer==1 && (mode==2 || mode==3)){
-                    s->cursor[0].clip=secondary?s->shoot_dive[0]:gait;
+                    s->cursor[0].clip=cues;
                     s->cursor[0].time=clock->current.time;
                 }
             }
@@ -1108,6 +1118,7 @@ static void retail_motion(unsigned slot,unsigned id,const Animation *a,const Pla
         else if(s->last_gait==JUMP && s->clock_clip)gait=s->clock_clip;
     }
     bool diving=a->gait>=DODGE_FORWARD && a->gait<=DODGE_RIGHT;
+    bool same_dive=diving && (unsigned)a->gait==s->last_gait && a->gait_time+.00001f>=s->timeline.input[1];
     if(diving){
         if(id && (unsigned)a->gait!=s->last_gait){
             s->dive_direction=a->gait-DODGE_FORWARD;
@@ -1203,11 +1214,11 @@ static void retail_motion(unsigned slot,unsigned id,const Animation *a,const Pla
             gait_cues=s->death_action[k];break;
         }
     }
-    if(!id && s->cursor[0].clip!=gait_cues){
+    if(!id && s->cursor[0].clip!=gait_cues && !same_dive){
         director.dodge_immortal=false;director.dodge_pass_projectiles=false;
     }
     float weapon_cue_time=overlay_time;
-    motion_timeline(s,a,gait,action,secondary,whole_body,dt,gait_dt,&time,&overlay_time);
+    motion_timeline(s,a,gait,!id && diving?s->shoot_dive[0]:gait,action,secondary,whole_body,same_dive,dt,gait_dt,&time,&overlay_time);
     float gait_cue_time=a->scripted?a->script_time:animation_logical_time(s->timeline.layer+1);
     // Shoot-dodge owns both pose channels, while weapon messages still follow
     // their independent attack. Its source age must never become dodge age.
