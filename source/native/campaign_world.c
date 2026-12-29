@@ -1509,6 +1509,10 @@ static bool portal_mask(const StageRoom *room,const Aperture *a,int loc,const C3
     // Keep the mask on the correct side of quantization for each eye.
     C3D_FVec center=Mtx_MultiplyFVecH(view,FVec3_New(a->verts[0].x,a->verts[0].y,a->verts[0].z));
     world_map(world_depth.linear_fog?depth_surface_bias(center.w,world_depth.far_clip):depth_surface_bias(center.z,center.w));
+    // Rounding could drop an opening that touches the eye from its own mask.
+    if(!inside && crosses_eye && distance>0 && distance<=aperture_rounding(eye.x,eye.y,eye.z))
+        inside=portal_contains(a->verts,a->indices,a->count,n,
+                               (Point){eye.x-distance*n.x,eye.y-distance*n.y,eye.z-distance*n.z});
     if(inside){
         C3D_Mtx screen;Mtx_Identity(&screen);C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,loc,&screen);
         C3D_DepthTest(true,GPU_ALWAYS,0);
