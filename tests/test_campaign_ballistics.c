@@ -694,13 +694,17 @@ int main(int argc,char **argv){
         states[1].room=0;states[1].dead=true;states[1].loot_collected=false;
         // A full pool during a death frame must allow the event to retry.
         for(unsigned i=0;i<PROJECTILE_LIMIT;i++)campaign_projectiles[i].active=true;
-        assert(!combat_drop_on_death(1,"berettadual",muzzle,camera.forward) && !states[1].loot_collected);
+        assert(!combat_drop_on_death(1,"berettadual",muzzle,muzzle,camera.forward) && !states[1].loot_collected);
         campaign_projectiles[0].active=false;
-        assert(combat_drop_on_death(1,"berettadual",muzzle,camera.forward) && states[1].loot_collected);
+        assert(combat_drop_on_death(1,"berettadual",muzzle,muzzle,camera.forward) && states[1].loot_collected);
         assert(campaign_projectiles[0].owner==1 && !strcmp(combat_mesh(campaign_projectiles,&pickup),"beretta") && !pickup);
-        assert(!combat_drop_on_death(1,"berettadual",muzzle,camera.forward));
+        assert(!combat_drop_on_death(1,"berettadual",muzzle,muzzle,camera.forward));
+        // A hand that reaches through a wall drops its gun in front of the wall.
+        assert(open_fixture());wall_x=1;states[1].room=1;states[1].loot_collected=false;
+        assert(combat_drop_on_death(1,"berettadual",(Point){.7f,1.1f,0},(Point){1.2f,1.1f,0},camera.forward));
+        assert(campaign_projectiles[0].active && campaign_projectiles[0].position.x<1);wall_x=0;states[1].room=0;
         assert(open_fixture());states[1].loot_collected=false;
-        assert(combat_drop_on_death(1,"baseballbat",muzzle,camera.forward) && !campaign_projectiles[0].active);
+        assert(combat_drop_on_death(1,"baseballbat",muzzle,muzzle,camera.forward) && !campaign_projectiles[0].active);
         assert(open_fixture());ground=true;
         combat_launch("clip_beretta",0,0,(Point){0,1.3f,0},(Point){0,0,1});
         for(unsigned i=0;i<120;i++)combat_tick(1.f/60,&fx);

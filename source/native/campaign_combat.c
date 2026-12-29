@@ -630,14 +630,24 @@ bool combat_has_weapon_drops(void){return contacts!=NULL;}
 void combat_visit_drops(void (*visit)(const char *weapon)){
     for(unsigned i=0;contacts && i<drop_count;i++)if(contacts[drops[i].type].on_death)visit(types[drops[i].type].drop);
 }
-bool combat_drop_on_death(unsigned owner,const char *weapon,Point origin,Point forward){
+bool combat_drop_on_death(unsigned owner,const char *weapon,Point chest,Point hand,Point forward){
     if(!contacts || owner>=director.count)return false;
     EntityState *e=director.state+owner;
     if(!e->dead || e->loot_collected)return false;
     for(unsigned i=0;i<drop_count;i++){
         unsigned type=drops[i].type;
         if(contacts[type].on_death && !strcmp(weapon,types[type].drop)){
-            if(!combat_launch(types[type].name,owner,e->room,origin,forward))return false;
+            // The hand may reach through a wall or a doorway. A gun that starts
+            // there with its owner's room has no floor and falls out of the level.
+            unsigned room=e->room;Point origin=hand,reach=along(hand,chest,-1);float arm=length(reach);
+            if(arm>.001f){
+                RayPath path={.room=room,.start=chest,.direction=along((Point){0},reach,1/arm),
+                    .large=!contacts[type].small,.geometry_only=true};
+                bool struck=cast_path(&path,arm,owner,0,false);
+                origin=struck?along(path.hit.point,path.hit.normal,.03f):path.hit.point;
+                if(path.room!=room){room=path.room;forward=path.direction;}
+            }
+            if(!combat_launch(types[type].name,owner,room,origin,forward))return false;
             break;
         }
     }
@@ -838,7 +848,11 @@ static void tick_projectiles(float dt,Effects *effects,bool settling) {
             // Report the actual flight, including free travel before impact.
             // Stationary damage fields, loose pickups and debris do not count.
             bool report=!settling && speed*dt>0 && (type->damage>0 || type->count);
-            bool struck=cast_path(&ray,speed*dt,p->owner,type->damage,report);
+            // A ray does not see a surface that is less than 1 mm away. A slow
+            // object that stopped so close to the floor would fall through it.
+            float skin=type->drop[0] || type->timed || (v && v->debris)?.002f:0;
+            bool struck=cast_path(&ray,speed*dt+skin,p->owner,type->damage,report);
+            if(!struck)ray.hit.point=along(ray.hit.point,ray.direction,-skin);
             bool lobbed=type->timed && type->gravity>0 && type->damage>0;
             if(lobbed)deflected_by[i]=ray.deflected_by;
             p->velocity=along((Point){0},ray.direction,speed);p->room=ray.room;

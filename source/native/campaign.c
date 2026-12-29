@@ -1794,7 +1794,8 @@ static void simulate_actors(Player *p,float dt) {
             if(!st->loot_collected && combat_has_weapon_drops()){
                 Point hand=gun>=0?actor_attachment(&actor->body,&actor->animation,true):st->position;
                 Point facing={sinf(st->yaw),0,cosf(st->yaw)};
-                combat_drop_on_death(i,gun>=0?guns[gun].id:"",hand,facing);
+                Point chest=st->position;chest.y+=fmaxf(.3f,fminf(1.1f,hand.y-st->position.y));
+                combat_drop_on_death(i,gun>=0?guns[gun].id:"",chest,hand,facing);
             }
             actor->animation.action=IDLE;actor_step(&actor->animation,FALL,1,dt);
             actor->animation.scripted=st->custom_pose;actor->animation.script_time=st->pose_seconds;continue;
