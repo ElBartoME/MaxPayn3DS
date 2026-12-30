@@ -2618,7 +2618,7 @@ bool campaign_npc_passage(uint16_t *id,Point *position,unsigned destination,Poin
         float nearest=INFINITY;
         for(unsigned i=0;i<r->info.exits;i++){
             const Aperture *a=r->openings+i;
-            if(a->exit.room!=destination || !director.exits[a->exit.id])continue;
+            if(a->exit.room!=destination || !(director.exits[a->exit.id] || director.ordered_walk))continue;
             Point goal=campaign_from_room_neighbour(room,i,target);
             Point d={goal.x-from.x,goal.y-from.y,goal.z-from.z};
             // Two rooms can share several exits with the same transform. Use
@@ -2673,7 +2673,7 @@ bool campaign_npc_passage(uint16_t *id,Point *position,unsigned destination,Poin
         body.position=campaign_transform(&a->exit,from,false);
         door=panel_path_blocker(destination,&body,target);
         if(door>=0){passage_door=door;continue;}
-        if(!director.exits[a->exit.id])continue;
+        if(!director.exits[a->exit.id] && !director.ordered_walk)continue;
         float length=hypotf(delta.x,delta.z),step=fminf(1,stride/fmaxf(length,.001f));
         Point next={from.x+delta.x*step,from.y+delta.y*step,from.z+delta.z*step};
         *yaw=atan2f(delta.x,delta.z);

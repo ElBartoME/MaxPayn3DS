@@ -72,7 +72,11 @@ int main(void){
     assert(campaign_nav_step(&a,&from,&room,target,1,.05f,.19f,0,&yaw,true));
     assert(calls==5 && room==0 && fabsf(from.x-.19f)<.0001f);
     from=(Point){0};room=0;a=(NavAgent){0};director.controls=true;
-    director.exits[0]=director.exits[1]=false;open_door=true;
+    // GM_EnableExit does not stop an ordered walk, as Gognitti's to the lift.
+    director.exits[0]=director.exits[1]=false;
+    assert(!connected(0,1));
+    director.ordered_walk=true;assert(connected(0,1));director.ordered_walk=false;
+    open_door=true;
     assert(!campaign_nav_step(&a,&from,&room,target,1,.05f,.1f,0,&yaw,true));
     assert(calls==5 && room==0 && from.x==0);
     campaign_nav_close();

@@ -117,6 +117,12 @@ static void stair_between_rooms(void){
                 feet.y-=.99f;next.y=feet.y+way*.05f;next.x+=.1f;
                 next=campaign_transform(exit,next,false);
                 found+=campaign_npc_passage(&at,&feet,exit->room,next,false,.14f,&yaw,&travel) && at==exit->room;
+                // A script can switch the opening off. Only an ordered walk goes on.
+                director.exits[exit->id]=false;at=room;feet=middle;feet.y-=.99f;
+                assert(!campaign_npc_passage(&at,&feet,exit->room,next,false,.14f,&yaw,&travel));
+                director.ordered_walk=true;
+                assert(campaign_npc_passage(&at,&feet,exit->room,next,false,.14f,&yaw,&travel));
+                director.ordered_walk=false;director.exits[exit->id]=true;
                 // Shot there, he falls onto the steps of the room below.
                 CampaignExit fall;Point body=middle,above=middle;
                 body.y-=1.1f;above.y+=.4f;

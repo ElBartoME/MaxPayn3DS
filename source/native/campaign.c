@@ -2031,7 +2031,9 @@ static void simulate_actors(Player *p,float dt) {
                     if(moving){st->position=actor->body.position;st->yaw=actor->body.yaw;}
                 }
                 if(!moving) {
+                    director.ordered_walk=destination && st->target==destination;
                     moving=campaign_nav_step(paths+i,&st->position,&st->room,target,to->room,dt,stride,campaign_room_id(),&st->yaw,actor->body.crouched);
+                    director.ordered_walk=false;
                     if(!moving && director.controls && campaign_nav_held() && campaign_passage_door()>=0)
                         director_push_door(i,campaign_passage_door());
                 }

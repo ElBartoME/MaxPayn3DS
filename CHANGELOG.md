@@ -34,6 +34,7 @@
 - Let characters open a closed door that they reach at the border of a room, and go on down stairs behind it. Gognitti stood outside the door after the helicopter.
 - Let characters walk on where a stair passes from one room to the next, over steps that belong to the room below, and around a post in a doorway. Enemies stopped at the top of the stairs in Part 1, Chapter 7.
 - Let somebody who falls on a stair between two rooms land on its steps, and load a save made while anyone was falling. It ended with "Could not load level".
+- Let scripted walks pass openings that a script switched off for the view, as in the original. Gognitti missed the lift in Part 1, Chapter 7.
 
 ## 0.4.7 — 2026-12-28
 

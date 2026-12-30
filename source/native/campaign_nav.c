@@ -72,7 +72,7 @@ bool campaign_nav_out_of_level(Point feet,unsigned room){
     return lowest<FLT_MAX && feet.y<lowest-60.f;
 }
 static bool connected(unsigned a,unsigned b) {
-    for(unsigned i=0;i<DIRECTOR_EXITS;i++) if(exit_owner[i]>=0 && director.exits[i]) {
+    for(unsigned i=0;i<DIRECTOR_EXITS;i++) if(exit_owner[i]>=0 && (director.exits[i] || director.ordered_walk)) {
         const EntityDef *e=director.def+exit_owner[i];if(e->pair>=DIRECTOR_EXITS) continue;
         int other=exit_owner[e->pair];
         if(e->room==a && other>=0 && director.def[other].room==b)return true;

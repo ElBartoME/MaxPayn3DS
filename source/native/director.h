@@ -46,6 +46,9 @@ typedef struct {
     bool story_use; // It belongs to the story: a page to read or a marked object.
     bool skip_death_view,can_use,dodge_immortal,dodge_pass_projectiles;
     bool exits[DIRECTOR_EXITS],ai_exits[DIRECTOR_EXITS],view_exits[DIRECTOR_EXITS],controls,player_slow,collision_dirty,novel,finished,autosave,widescreen,failed,reload;
+    // Set while someone follows an ordered walk. GM_EnableExit only decides
+    // what is drawn and where Max can go. The cast's routes never ask it.
+    bool ordered_walk;
     uint16_t notes[DIRECTOR_NOTES],note_count,next_level,objective,camera;
     CameraPath path;
     float camera_time; // game seconds an attached camera still has while the player keeps control
