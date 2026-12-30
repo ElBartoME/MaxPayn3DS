@@ -103,7 +103,7 @@ static Point opening_middle(unsigned room,unsigned slot){
 }
 static void stair_between_rooms(void){
     open_stage("p1_l4-2",2);
-    unsigned found=0;
+    unsigned found=0,sunk=0;
     for(unsigned room=0;room<40;room++){
         if(!campaign_enter(room))break;
         for(unsigned i=0;campaign_exit(i);i++){
@@ -117,10 +117,15 @@ static void stair_between_rooms(void){
                 feet.y-=.99f;next.y=feet.y+way*.05f;next.x+=.1f;
                 next=campaign_transform(exit,next,false);
                 found+=campaign_npc_passage(&at,&feet,exit->room,next,false,.14f,&yaw,&travel) && at==exit->room;
+                // Shot there, he falls onto the steps of the room below.
+                CampaignExit fall;Point body=middle,above=middle;
+                body.y-=1.1f;above.y+=.4f;
+                assert(!campaign_sunk_exit(room,above,&fall));
+                if(campaign_sunk_exit(room,body,&fall)){assert(fall.id==exit->id);sunk++;}
             }
         }
     }
-    assert(found>=2);
+    assert(found>=2 && sunk>0);
     director_close();campaign_close();
 }
 

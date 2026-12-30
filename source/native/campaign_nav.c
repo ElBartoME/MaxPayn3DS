@@ -65,6 +65,12 @@ bool campaign_nav_recover_below_room(Point *feet,unsigned room){
     if(best<0 || feet->y>=lowest-2.f)return false;
     *feet=nodes[best].pos;feet->y-=1.f;return true;
 }
+// Far below everything in this room. Nobody lands there any more.
+bool campaign_nav_out_of_level(Point feet,unsigned room){
+    float lowest=FLT_MAX;
+    for(unsigned i=0;i<count;i++)if(nodes[i].room==room)lowest=fminf(lowest,nodes[i].pos.y-1.f);
+    return lowest<FLT_MAX && feet.y<lowest-60.f;
+}
 static bool connected(unsigned a,unsigned b) {
     for(unsigned i=0;i<DIRECTOR_EXITS;i++) if(exit_owner[i]>=0 && director.exits[i]) {
         const EntityDef *e=director.def+exit_owner[i];if(e->pair>=DIRECTOR_EXITS) continue;

@@ -2184,6 +2184,27 @@ bool campaign_actor_exit(unsigned room,Point feet,Point next,CampaignExit *out){
     }
     return found;
 }
+// Someone on a stair can still belong to the room above with his chest already
+// below the opening in its floor, or stand a step past a doorway. If he falls
+// there, nothing of that room stops him any more. The floor belongs to the next.
+bool campaign_sunk_exit(unsigned room,Point feet,CampaignExit *out){
+    if(room>=world.h.rooms)return false;
+    const StageRoom *r=world.rooms+room;
+    for(unsigned j=0;j<r->info.exits;j++){
+        const Aperture *a=r->openings+j;Point n=a->exit.normal,o=a->verts[0];
+        bool level=n.y>.5f;
+        if((!level && fabsf(n.y)>.5f) || !director.exits[a->exit.id])continue;
+        Point chest=feet;chest.y+=portal_body_height(n);
+        float side=(chest.x-o.x)*n.x+(chest.y-o.y)*n.y+(chest.z-o.z)*n.z;
+        if(side>0 || side<(level?-1.2f:-.35f))continue;
+        chest.x-=side*n.x;chest.y-=side*n.y;chest.z-=side*n.z;
+        if(!(level?over_landing(a,chest):inside_aperture(a,chest)))continue;
+        Hit floor;int prop;Point above=feet;above.y+=.32f;
+        if(campaign_floor_trace(room,above,2.f,&floor,&prop))return false;
+        *out=a->exit;return true;
+    }
+    return false;
+}
 // Only blast occlusion uses this query bit. Keep the underlying shot geometry
 // for static walls and honour the authored flag on each dynamic mesh.
 enum { RAY_BLAST = 1u<<8, RAY_SUPPORT=1u<<9 };

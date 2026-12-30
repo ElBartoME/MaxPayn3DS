@@ -73,6 +73,7 @@ const CampaignExit *campaign_room_exit(unsigned room,unsigned slot);
 Point campaign_from_room_neighbour(unsigned room,unsigned slot,Point position);
 Point campaign_transform(const CampaignExit *exit,Point point,bool direction);
 bool campaign_actor_exit(unsigned room,Point feet,Point next,CampaignExit *out);
+bool campaign_sunk_exit(unsigned room,Point feet,CampaignExit *out);
 bool campaign_ray_exit(unsigned room,Point start,Point direction,float *limit,const bool *enabled,CampaignExit *exit);
 bool campaign_bone_frame(unsigned owner,const char *bone,Point *position,Point *direction,Point *vertical);
 bool campaign_sound_path(unsigned room,Point listener,unsigned source_room,Point source,const bool *enabled,Point *apparent,float *distance);

@@ -1709,7 +1709,8 @@ static bool cross_actor(unsigned id,Point from,Point *feet){
     EntityState *actor=director.state+id;
     if(from.x==feet->x && from.y==feet->y && from.z==feet->z)return false;
     CampaignExit exit;
-    if(!campaign_actor_exit(actor->room,from,*feet,&exit))return false;
+    if(!campaign_actor_exit(actor->room,from,*feet,&exit) &&
+       !(visuals[id].jump.airborne && campaign_sunk_exit(actor->room,*feet,&exit)))return false;
     *feet=campaign_transform(&exit,*feet,false);
     actor->room=exit.room;actor->yaw+=atan2f(exit.transform[6],exit.transform[8]);
     paths[id].following=false;paths[id].next=-1;paths[id].remaining=0;
@@ -1798,6 +1799,10 @@ static void move_corpse(unsigned id,Player *body,float dt,float start,float adva
                       dt,game_gravity(),e->room,e->room==campaign_room_id()?NULL:remote_corpse_trace);
     if(cross_actor(id,e->position,&body->position))body->yaw=e->yaw;
     e->position=body->position;
+    // A body that left the level would fall on forever.
+    if(id && extra->jump.airborne && campaign_nav_out_of_level(e->position,e->room)){
+        e->enabled=false;extra->jump=(Jump){0};extra->air_velocity=(HorizontalVelocity){0};
+    }
 }
 // Living people are solid for Max, as in the original. Rats, bodies and the
 // invisible helpers are not. A follower in a doorway must not lock him in, so
@@ -2487,8 +2492,8 @@ static bool restore_state(const SaveHeader *h,const Checkpoint *c,Player *p,Jump
                         ActorExtra *v=visuals+i;*v=(ActorExtra){0};
                         memcpy(v,saved+i*actor_bytes,actor_bytes);
                         if(!isfinite(v->jump.velocity) || !isfinite(v->air_velocity.x) || !isfinite(v->air_velocity.z) ||
-                           ((v->dodge_remaining>0 || (v->jump.airborne && !(i && v->dodge==JUMP))) &&
-                           (v->dodge<DODGE_FORWARD || v->dodge>DODGE_RIGHT)))return false;
+                           // Anybody can be falling without a dodge, such as a body on a stair.
+                           (v->dodge_remaining>0 && (v->dodge<DODGE_FORWARD || v->dodge>DODGE_RIGHT)))return false;
                         if(v->grin_ms>2000)v->grin_ms=0;
                         if(!isfinite(v->seconds) || !isfinite(v->delay) || !isfinite(v->dodge_remaining) ||
                            v->seconds<0 || v->face>2 || v->default_weapon>1 || v->dodge>=CLIP_COUNT ||
@@ -2523,8 +2528,8 @@ static bool restore_state(const SaveHeader *h,const Checkpoint *c,Player *p,Jump
     // ordinary enemies back onto navigation while the game is running.
     if(director.controls)for(unsigned id=1;id<director.count;id++){
         EntityState *e=director.state+id;ActorExtra *v=visuals+id;
-        if(!(director.def[id].flags&4) || !e->enabled || e->dead || e->hostile || !e->invulnerable ||
-           e->target>=director.count || !v->jump.airborne || v->dodge_remaining>0)continue;
+        if(!(director.def[id].flags&4) || !e->enabled || e->dead || !v->jump.airborne || v->dodge_remaining>0)continue;
+        if((e->hostile || !e->invulnerable || e->target>=director.count) && !campaign_nav_out_of_level(e->position,e->room))continue;
         Point before=e->position;
         if(!campaign_nav_recover_below_room(&e->position,e->room))continue;
         v->jump=(Jump){0};v->air_velocity=(HorizontalVelocity){0};

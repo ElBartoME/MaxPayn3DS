@@ -100,6 +100,9 @@ int main(void){
     assert(!campaign_nav_recover_below_room(&from,0) && from.y==-1);
     from=(Point){1.1f,-40.f,0};
     assert(!campaign_nav_recover_below_room(&from,2));
+    // A body this far down has left the level. A fall from a roof has not.
+    assert(!campaign_nav_out_of_level(from,0) && !campaign_nav_out_of_level((Point){1.1f,-900.f,0},2));
+    assert(campaign_nav_out_of_level((Point){1.1f,-110.f,0},0));
     // The target is visible over a low wall. Once the direct capsule hits
     // the wall, the first node takes the escort back and sideways. A new
     // line of sight each tick must not undo the preceding detour step.
