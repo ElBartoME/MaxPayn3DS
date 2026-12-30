@@ -1461,6 +1461,19 @@ void director_trajectory(Point start,Point end,unsigned room,unsigned owner,bool
     }
     prog.activator=previous;
 }
+unsigned director_shot_sensor(unsigned index,int *prop){
+    if(index>=prog.trajectory_count)return DIRECTOR_NONE;
+    unsigned id=prog.trajectory_triggers[index],carrier=prog.def[id].prop;
+    if(carrier==DIRECTOR_NONE && prog.transform && prog.transform[id].parent!=DIRECTOR_NONE)
+        carrier=prog.def[prog.transform[id].parent].prop;
+    *prop=carrier==DIRECTOR_NONE?-1:(int)carrier;
+    return id;
+}
+void director_blast_sensor(unsigned id,unsigned owner){
+    unsigned previous=prog.activator;prog.activator=owner;
+    director_event(id,EV_ENTITY,"t_activate");
+    prog.activator=previous;
+}
 void director_bullet(Point start,Point impact,unsigned room,int prop,float damage,unsigned owner) {
     director_trajectory(start,impact,room,owner,false);
     // A prop can retain its authored room after moving through a portal.

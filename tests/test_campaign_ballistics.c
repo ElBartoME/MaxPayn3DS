@@ -189,6 +189,9 @@ void director_trajectory(Point start,Point end,unsigned room,unsigned owner,bool
     segments++;last_owner=owner;last_room=room;
     segment_start=start;segment_end=end;continued=continuing;
 }
+static unsigned sensor_entity=DIRECTOR_NONE,sensor_hits,sensor_owner;
+unsigned director_shot_sensor(unsigned index,int *prop){*prop=-1;return index?DIRECTOR_NONE:sensor_entity;}
+void director_blast_sensor(unsigned id,unsigned owner){assert(id==sensor_entity);sensor_hits++;sensor_owner=owner;}
 void director_pierce_prop(unsigned prop,unsigned owner,float damage){
     (void)owner;(void)damage;bullet_prop=(int)prop;
 }
@@ -334,6 +337,29 @@ static void death_causes(void){
     for(unsigned i=0;i<300 && !states[1].dead;i++)combat_tick(1.f/60,&fx);
     assert(director_death(states+1)==DEATH_EXPLOSION && sinf(states[1].yaw)>.5f);
     ground=blast_passable=false;
+}
+static unsigned sensor_blast(Point sensor,bool enabled,bool passable){
+    Effects fx={0};
+    states[1]=(EntityState){.enabled=enabled,.hp=5000,.position=sensor};
+    float radius=defs[1].radius;defs[1].radius=.2f;
+    assert(open_fixture());ground=true;blast_passable=passable;
+    sensor_entity=1;sensor_hits=0;sensor_owner=99;
+    assert(combat_launch("grenade",0,0,(Point){1.5f,1,3},(Point){0,0,1}));
+    campaign_projectiles[0].velocity=(Point){0};
+    for(unsigned i=0;i<300 && campaign_projectiles[0].active;i++)combat_tick(1.f/60,&fx);
+    assert(!campaign_projectiles[0].active);
+    sensor_entity=DIRECTOR_NONE;ground=blast_passable=false;defs[1].radius=radius;
+    return sensor_hits;
+}
+// A blast sets off the sensors that a bullet would: one gas cylinder ignites
+// the next. Distance, a switched-off sensor and solid cover prevent it.
+static void blasts_reach_sensors(void){
+    EntityState before=states[1];
+    assert(sensor_blast((Point){0,.5f,3},true,true) && sensor_owner==0);
+    assert(!sensor_blast((Point){0,.5f,60},true,true));
+    assert(!sensor_blast((Point){0,.5f,3},false,true));
+    assert(!sensor_blast((Point){0,-1,3},true,false));
+    states[1]=before;
 }
 int main(int argc,char **argv){
     death_curves();bodies_on_stairs();
@@ -797,7 +823,7 @@ int main(int argc,char **argv){
             assert(!grenade->active);
         }
         assert(open_fixture());ground=false;combat_set_health_scales(1,1);
-        death_causes();
+        death_causes();blasts_reach_sensors();
     }
     combat_close();free_combatants();puts("Rotated doorway, obstruction, enemy sight and projectile checks passed.");
 }

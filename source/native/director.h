@@ -118,6 +118,9 @@ bool director_activate_character(unsigned entity);
 void director_character_contacts(void);
 void director_pierce_prop(unsigned prop,unsigned owner,float damage);
 void director_trajectory(Point start,Point end,unsigned room,unsigned owner,bool continuing);
+// Sensors that react to gunfire also react to every explosion.
+unsigned director_shot_sensor(unsigned index,int *prop);
+void director_blast_sensor(unsigned id,unsigned owner);
 void director_bullet(Point start,Point impact,unsigned room,int prop,float damage,unsigned owner);
 void director_repair_fire_checkpoint(void);
 void director_restore_poses(void);

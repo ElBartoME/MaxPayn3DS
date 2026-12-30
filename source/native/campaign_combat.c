@@ -734,6 +734,19 @@ static float blast_distance(const Projectile *p,unsigned room,Point at,float rad
     }
     return INFINITY;
 }
+static void blast_sensors(const Projectile *p,float outer){
+    // As in the original, a blast sets off the same sensors as a bullet. One
+    // gas cylinder ignites its neighbours this way. The object that carries
+    // the sensor doesn't shield it, anything else in between does.
+    int prop;
+    for(unsigned j=0,id;(id=director_shot_sensor(j,&prop))!=DIRECTOR_NONE;j++){
+        const EntityState *e=director.state+id;
+        if(!e->enabled)continue;
+        float radius=director.def[id].radius,reach=sqrtf(outer*outer+radius*radius);
+        Point pos;director_pose(id,&pos,NULL,NULL);
+        if(blast_distance(p,e->room,pos,reach,prop)<reach)director_blast_sensor(id,p->owner);
+    }
+}
 static void blast(const Projectile *p,const Burst *b) {
     bool melee=!strcmp(types[p->type].name,"bullet_leadpipe") || !strcmp(types[p->type].name,"bullet_baseballbat");
     for(unsigned i=0;i<director.count;i++) {
@@ -762,6 +775,7 @@ static void blast(const Projectile *p,const Burst *b) {
         }
         if(!i && e->dead)director_log_player_death(p->owner,types[p->type].name);
     }
+    blast_sensors(p,b->outer);
 }
 static void release_drop(unsigned i){
     Projectile *p=campaign_projectiles+i;
