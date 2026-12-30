@@ -28,6 +28,7 @@
 - Store the background track of a level in saves, and loops that have no place in the level. After loading, the station, the wind and the city were silent until the next track started. Older saves get the track that belongs closest to where Max stands.
 - Flash the lower screen red when Max is hit, stronger and longer for heavier hits as in the PC game.
 - Lay dropped guns flat on the floor. They kept the angle of their last tumble, which left shotguns half in the ground.
+- Turn characters at the speed the original gives them when they set off in another direction or aim at a marker, instead of at once. In Part I, Chapter 7 Vinnie snapped round as he shot at Max and again as he ran.
 
 ## 0.4.7 — 2026-12-28
 

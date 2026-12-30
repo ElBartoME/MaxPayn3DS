@@ -2037,6 +2037,15 @@ static void simulate_actors(Player *p,float dt) {
             }
         }
         if(moving)actor->body.crouched=false;
+        // The original turns everyone at the speed of their skin, also those who
+        // set off in another direction. Movement itself only gives the goal.
+        // Slow motion shows it: Vinnie looks around before he runs from Max.
+        bool swinging=false;
+        if(moving && rules && !styles[i].rat && previous_room==st->room){
+            float left=remainderf(st->yaw-previous_yaw,6.2831853f),turn=rules->turn_speed*.01745329252f*dt;
+            swinging=fabsf(left)>turn;
+            if(swinging)st->yaw=remainderf(previous_yaw+copysignf(turn,left),6.2831853f);
+        }
         if(styles[i].turning){
             float left=remainderf(styles[i].arrival_yaw-st->yaw,6.2831853f),turn=6.f*dt;
             // The last step to the waypoint can fall in the frame that starts the turn.
@@ -2091,13 +2100,15 @@ static void simulate_actors(Player *p,float dt) {
                 float delta=remainderf(atan2f(forward.x,forward.z)-previous_yaw,6.2831853f);
                 // The slow last degrees give Max a chance to move away. One
                 // character executing another has to hit with the first round.
+                // An invisible marker is only a direction to shoot in.
+                bool execution=scripted_pair && !marker;
                 float step=rules?npc_yaw_step(delta,rules->aim_cone*radians,rules->turn_speed*radians,
-                                              (scripted_pair?rules->turn_speed:rules->aim_speed)*radians,dt)
+                                              (execution?rules->turn_speed:rules->aim_speed)*radians,dt)
                                 :fmaxf(-6.f*dt,fminf(6.f*dt,delta));
                 actor->body.yaw=st->yaw=previous_yaw+step;
                 float pitch=atan2f(forward.y,hypotf(forward.x,forward.z));
                 actor->body.pitch=npc_aim_pitch(actor->body.pitch,pitch,rules?rules->pitch_speed:30.f,dt);
-                float cone=rules?(scripted_pair?fminf(2,rules->shooting_cone):rules->shooting_cone)*radians:1.f;
+                float cone=rules?(execution?fminf(2,rules->shooting_cone):rules->shooting_cone)*radians:1.f;
                 aligned=fabsf(delta-step)<=cone && fabsf(pitch-actor->body.pitch)<=cone;
             }
             if(visible && !actor->sees)actor->attack=fmaxf(actor->attack,rules?rules->reaction_time:0.f);
@@ -2125,7 +2136,7 @@ static void simulate_actors(Player *p,float dt) {
         }else if(moving)styles[i].forward_travel=paths[i].portal_travel;
         Clip previous_action=actor->animation.action;bool loading=previous_action==RELOAD;
         actor_locomotion_style(&actor->animation,styles[i].forward_travel,styles[i].side_travel,
-                               actor->body.crouched,(dodging || flying)?(Clip)extra->dodge:IDLE,dt,scripted_stride && st->pace>=1 && moving);
+                               actor->body.crouched,(dodging || flying)?(Clip)extra->dodge:IDLE,dt,scripted_stride && st->pace>=1 && moving && !swinging);
         finish_weapon_step(i,&actor->animation,previous_action);
         if(loading && actor->animation.action!=RELOAD && gun>=0 && !pose_has_event(styles[i].reload,"c_reload"))refill_npc(ammo,gun);
     }
