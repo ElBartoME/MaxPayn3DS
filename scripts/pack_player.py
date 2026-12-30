@@ -66,7 +66,20 @@ def pack_aim_rig(dest, bones, bind):
     dest.write_bytes(anchors + bytes(groups))
 
 
-def pack_player(read, encode_texture, dest, enemy=False, young=False, skin_model=None):
+def item_placement(rotation, offset):
+    """Give an [Item]'s place on its bone, turned about X, then Y, then Z."""
+    matrix = np.eye(4)
+    for axis, angle in enumerate(np.radians(rotation)):
+        turn = np.eye(4)
+        a, b = (axis+1) % 3, (axis+2) % 3
+        turn[a, a] = turn[b, b] = np.cos(angle)
+        turn[a, b], turn[b, a] = np.sin(angle), -np.sin(angle)
+        matrix = matrix @ turn
+    matrix[3, :3] = offset
+    return matrix
+
+
+def pack_player(read, encode_texture, dest, enemy=False, young=False, skin_model=None, items=()):
     skin_dir = 'data/database/skins/'+('C1_All_Johnny/' if enemy else 'young_max_payne/' if young else 'max_payne/')
     body = 'doe_johnny_l0' if enemy else 'young_max_payne_L0' if young else 'Payne_Max_L0'
     if skin_model:
@@ -104,12 +117,15 @@ def pack_player(read, encode_texture, dest, enemy=False, young=False, skin_model
             # Campaign equipment is drawn from weapons/*.mesh at the animated
             # hand sockets. Only standalone characters use embedded weapons.
             models=models[:1]
+            # What someone wears belongs to his body, but keeps its shape.
+            models.extend((folder, filename, 0) for folder, filename, *_ in items)
         elif young:
             models=models[:2]
         elif not enemy:
             models.append(('data/database/weapons/sniper/','sniper_lod0.kf2',3))
         ends = []
-        for folder, filename, part in models:
+        for number, (folder, filename, part) in enumerate(models):
+            worn = items[number-1] if skin_model and number else None
             geom = document(folder+filename)
             model = read_model(read(folder+filename),geom)
             texture_ids = {}
@@ -140,8 +156,14 @@ def pack_player(read, encode_texture, dest, enemy=False, young=False, skin_model
                 transforms[node.name] = mat
                 start = len(points)
                 for i, raw in enumerate(src.geometry.vertices):
-                    pos = (np.array([*raw, 1.]) @ mat)[:3]
-                    joint, weight = ([socket], [1.]) if part else weights[i]
+                    pos = np.array([*raw, 1.]) @ mat
+                    if worn:
+                        bone, placement = worn[2:]
+                        pos = pos @ placement @ bind[bone]
+                        joint, weight = [source_bones.index(bone)], [1.]
+                    else:
+                        joint, weight = ([socket], [1.]) if part else weights[i]
+                    pos = pos[:3]
                     if not 1 <= len(joint) <= 3 or sum(weight) <= 0:
                         raise ValueError('Invalid skin weights')
                     if not part: joint = [remap[b] for b in joint]
@@ -157,7 +179,10 @@ def pack_player(read, encode_texture, dest, enemy=False, young=False, skin_model
                             shared[key] = len(corners)
                             corners.append(struct.pack('<I2f', start+vi, *mesh.coords[ti]))
                         batch.append(shared[key])
-            ends.append((len(points),len(corners)))
+            if worn:
+                ends[-1] = len(points), len(corners)
+            else:
+                ends.append((len(points),len(corners)))
         while len(ends)<4:
             ends.append(ends[-1])
         palettes = []

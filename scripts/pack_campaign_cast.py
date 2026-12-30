@@ -7,15 +7,29 @@ from pathlib import Path, PurePosixPath
 import re
 from dade.maxpayne import ras
 from native_texture import texture
-from pack_player import pack_player
+from pack_player import item_placement,pack_player
 from kf2_model import TOPOLOGY_VERSION
 from xbox_disc import archive_root
+
+
+def worn_items(config,read):
+    """List what a skin always wears: folder, model, bone and place on it."""
+    config=re.sub(r'/\*.*?\*/|//[^\n]*','',config,flags=re.S)
+    items=[]
+    for block in re.findall(r'\[Item\]([^\[]*)',config,re.I):
+        values={k.lower():v.strip().strip('"') for k,v in re.findall(r'(\w+)\s*=\s*([^;]*);',block)}
+        if float(values.get('probability','100%').rstrip('% '))<100:continue
+        name=values['name'].lower();folder='data/database/skin_items/'
+        model=re.search(r'ExportData\s*=\s*([^\s;]+)',read(folder+name+'.txt').decode('latin1'),re.I)[1]
+        offset,rotation=([float(x) for x in values.get(k,'(0,0,0)').strip('() ').split(',')] for k in ('offset','rotation'))
+        items.append((folder+name+'/',model,values['attachbone'].lower(),item_placement(rotation,offset)))
+    return items
 
 
 def pack(disc,source,out):
     out=out/'cast';out.mkdir(exist_ok=True,parents=True)
     stamp=out/'topology.version'
-    version=TOPOLOGY_VERSION+'Original clothing textures v1, separate campaign weapons v1, smooth masks v1\n'
+    version=TOPOLOGY_VERSION+'Original clothing textures v1, separate campaign weapons v1, smooth masks v1, worn items v1\n'
     current=stamp.is_file() and stamp.read_text()==version
     skins=set()
     for path in source.glob('*.json.gz'):
@@ -42,7 +56,8 @@ def pack(disc,source,out):
                 errors.append((skin,'no matching skin'));continue
             src=PurePosixPath(matches[0]);temp=dest.with_suffix('.partial')
             try:
-                pack_player(read,texture,temp,enemy=True,skin_model=(str(src.parent)+'/',src.name))
+                pack_player(read,texture,temp,enemy=True,skin_model=(str(src.parent)+'/',src.name),
+                            items=worn_items(config,read))
                 temp.replace(dest)
             except (KeyError,ValueError,IndexError) as error:
                 errors.append((skin,str(error)));temp.unlink(missing_ok=True)

@@ -24,18 +24,24 @@ class BuilderTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        def export(read, encode, output, *, enemy, skin_model):
+        def export(read, encode, output, *, enemy, skin_model, items):
             directory, model = skin_model
+            worn.extend(items)
             output.write_bytes(read(directory + model + '.skd'))
 
-        members = {'data/database/skins/test.txt': b'',
+        worn = []
+
+        members = {'data/database/skins/test.txt':
+                       b'[Item] { Name = "shades"; Probability = 100%; Attachbone = Head; Offset = (0,1,0); Rotation = (-90,0,180); }'
+                       b'[Item] { Name = "pack"; Probability = 30%; } // [Item] { Name = "hat"; }',
+                   'data/database/skin_items/shades.txt': b'[LOD] { ExportData = shades_l0.kfs; }',
                    'data/database/skins/test/outfit.skd': b'model'}
         archive = SimpleNamespace(entries=[SimpleNamespace(path=k) for k in members])
         ras = SimpleNamespace(read_directory=lambda data: archive,
                               member_bytes=lambda data, entry: members[entry.path])
         # Exercise the actual archive lookup without needing the disc or SDK.
         stubs = {'dade.maxpayne': SimpleNamespace(ras=ras),
-                 'pack_player': SimpleNamespace(pack_player=export)}
+                 'pack_player': SimpleNamespace(pack_player=export, item_placement=lambda *place: place)}
         with TemporaryDirectory() as tmp, patch.dict(sys.modules, stubs):
             sys.modules.pop('pack_campaign_cast', None)
             import pack_campaign_cast as cast
@@ -45,6 +51,8 @@ class BuilderTests(unittest.TestCase):
             with patch.object(cast, 'Path', PureWindowsPath):
                 cast.pack(root, root, root)
             self.assertEqual((root/'cast/test.actor').read_bytes(), b'model')
+            self.assertEqual(worn, [('data/database/skin_items/shades/', 'shades_l0.kfs', 'head',
+                                     ([-90, 0, 180], [0, 1, 0]))])
 
     def test_particle_sequences_and_legacy_banks(self):
         from campaign_refs import check_particle_tracks
