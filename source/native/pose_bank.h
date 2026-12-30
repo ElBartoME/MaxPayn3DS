@@ -30,6 +30,8 @@ bool pose_has_target_event(unsigned action,const char *target,const char *op);
 unsigned pose_bank_skin(const char *name);
 bool pose_bank_open(void);
 void pose_bank_close(void);
+// While held, closing and opening the bank again keeps every clip in memory.
+void pose_bank_hold(bool on);
 typedef struct {uint64_t reads,read_bytes;size_t cache_bytes;unsigned pages,frames;} PoseCacheStats;
 void pose_bank_prepare_cache(void);
 void pose_bank_reserve_texture(size_t available,size_t required);

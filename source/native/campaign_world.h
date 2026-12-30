@@ -28,6 +28,8 @@ void campaign_training_light(RoomId id);
 bool campaign_open(const char *stage,bool actor_lights);
 unsigned campaign_upgrade_graphics(void);
 void campaign_close(void);
+// The state of a freshly opened level, without reading it again.
+bool campaign_rewind(void);
 bool campaign_enter(unsigned room);
 unsigned campaign_start(Player *player);
 // Pushes a dying body along the floor. Shortens the step at obstacles, returns

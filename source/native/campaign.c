@@ -2469,6 +2469,21 @@ static void restart_frame_clock(APT_HookType event,void *context){
 }
 // The last map of the Xbox campaign and of the Windows campaign.
 static bool final_level(const char *stage){return !strcmp(stage,"p3_l7-3") || !strcmp(stage,"part3_level7");}
+// The level whose files stayed in memory because it is about to start again,
+// from a save or from its beginning.
+static char kept_stage[32];
+static void release_stage(void){
+    if(!kept_stage[0])return;
+    kept_stage[0]=0;pose_bank_hold(false);pose_bank_close();bank_clear();
+    if(sound_ready)phone_close();
+    sound_ready=false;room_close();
+}
+static bool starts_again(const char *stage,UiChoice next,const char *following){
+    if(strlen(stage)>=sizeof kept_stage)return false;
+    if(next!=UI_LOAD)return !strcmp(following,stage);
+    SaveHeader header;
+    return save_loadable_info(ui_save_slot,&header) && !strcmp(header.stage,stage);
+}
 static bool run_map(const char *stage,UiChoice *next,char following[64],const SaveHeader *header,const Checkpoint *saved) {
     memset(flashes,0,sizeof flashes);
     u64 load_begin=svcGetSystemTick();
@@ -2476,8 +2491,14 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
     autosave_retry_at=0;
     RoomTiming timing={0};
     Player p;
-    ui_level_loading(stage);
-    if(!room_campaign(stage,&p,!strcmp(stage,"part0_level1"))) return false;
+    bool again=!strcmp(kept_stage,stage);
+    if(again){
+        kept_stage[0]=0;ui_loading_begin();
+        if(!room_campaign_again(&p)){strcpy(kept_stage,stage);release_stage();return false;}
+    }else{
+        release_stage();ui_level_loading(stage);
+        if(!room_campaign(stage,&p,!strcmp(stage,"part0_level1"))) return false;
+    }
     GroundAnchor ground_anchor={p.position,campaign_room_id()};
     ui_loading_progress(75);
     bool ok=false;
@@ -2491,11 +2512,14 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
     styles=calloc(director.count,sizeof(*styles));
     visuals=calloc(director.count,sizeof(*visuals));actors=calloc(director.count,sizeof(*actors));paths=calloc(director.count,sizeof(*paths));
     platforms=calloc(director.count,sizeof(*platforms));
-    if(!styles || !visuals || !actors || !paths || !platforms || !open_arsenals() || !campaign_nav_open(stage) || !combat_open() || !particles_open() || !actor_campaign_moves() || !actor_rifle()) goto done;
+    if(!styles || !visuals || !actors || !paths || !platforms || !open_arsenals() || !campaign_nav_open(stage) || !combat_open() || !(again?particles_rewind():particles_open()) || !actor_campaign_moves() || !actor_rifle()) goto done;
     campaign_nav_guard(campaign_npc_passage);
     ui_loading_progress(85);
-    sound_ready=phone_open(false);
-    if(sound_ready) phone_finish_calls();
+    pose_bank_hold(false);
+    if(!again){
+        sound_ready=phone_open(false);
+        if(sound_ready) phone_finish_calls();
+    }
     for(unsigned i=0;i<CAST_SLOTS;i++) actor_ids[i]=DIRECTOR_NONE;
     EntityState *player=director.state;
     player->position=p.position;player->room=campaign_room_id();player->yaw=p.yaw;
@@ -2552,7 +2576,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
     preload_weapon_sounds(false);
     ui_loading_progress(90);
     if(!preload_stage_models() || !warm_entry_models())goto done;
-    unsigned promoted=campaign_upgrade_graphics();
+    unsigned promoted=again?0:campaign_upgrade_graphics();
     if(log_file)fprintf(log_file,"LOAD graphics auto extra_textures=%u linear_free=%lu vram_free=%lu second_core=%d\n",
         promoted,(unsigned long)linearSpaceFree(),(unsigned long)vramSpaceFree(),actor_second_core());
     // A worker needs its own stack. If the system cannot provide it, use
@@ -2572,7 +2596,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
     // Select the opening camera's room while the loading screen is still up.
     if(director_view_room()!=campaign_room_id() && !enter(director_view_room()))goto done;
     ui_loading_progress(100);
-    if(log_file){fprintf(log_file,"LOAD ready stage=%s elapsed_ms=%.1f\n",stage,(svcGetSystemTick()-load_begin)*(1000./SYSCLOCK_ARM11));fflush(log_file);}
+    if(log_file){fprintf(log_file,"LOAD ready stage=%s kept=%u elapsed_ms=%.1f\n",stage,again,(svcGetSystemTick()-load_begin)*(1000./SYSCLOCK_ARM11));fflush(log_file);}
     hud_dirty=true;ok=true;
     u64 previous=svcGetSystemTick(),ready_tick=previous;bool control_logged=false,control_draw_logged=false;
     int pending_reload=-1;
@@ -3293,12 +3317,19 @@ done:
     finish_autosave();async_save_close();log_room_timing(stage,&timing);
     if(ok && director.count) health_fraction=fmaxf(0,director.state[0].hp)/maximum_health();
     if(!ok && log_file){fprintf(log_file,"CAMPAIGN load failed %s room=%u\n",stage,campaign_room_id());fflush(log_file);}
-    motion_effects=NULL;motion_player=NULL;motion_camera=NULL;motion_player_animation=NULL;motion_jump=NULL;bank_clear();bank_time_scale(1);bank_music_level(1);
-    if(sound_ready) phone_close();
-    sound_ready=false;free(npc_stock);npc_stock=NULL;free(arsenals);arsenals=NULL;free(styles);styles=NULL;free(visuals);visuals=NULL;free(actors);actors=NULL;free(paths);paths=NULL;free(platforms);platforms=NULL;
-    combat_close();campaign_nav_close();director_close();room_close();localization_close();return ok;
+    motion_effects=NULL;motion_player=NULL;motion_camera=NULL;motion_player_animation=NULL;motion_jump=NULL;
+    bool keep=ok && director.count && starts_again(stage,*next,following);
+    if(keep){strcpy(kept_stage,stage);bank_silence();if(sound_ready)phone_silence();}
+    else{
+        bank_clear();
+        if(sound_ready) phone_close();
+        sound_ready=false;
+    }
+    pose_bank_hold(keep);bank_time_scale(1);bank_music_level(1);
+    free(npc_stock);npc_stock=NULL;free(arsenals);arsenals=NULL;free(styles);styles=NULL;free(visuals);visuals=NULL;free(actors);actors=NULL;free(paths);paths=NULL;free(platforms);platforms=NULL;
+    combat_close();campaign_nav_close();director_close();if(!keep)room_close();localization_close();return ok;
 }
-bool campaign_play(const char *stage,int load_slot,UiChoice *next,FILE *journal) {
+static bool play_from(const char *stage,int load_slot,UiChoice *next,FILE *journal) {
     game_run=(GameRun){.mode=load_slot<0 && strcmp(stage,"tutorial") && strcmp(stage,"end_combat")?selected_mode:FUGITIVE};
     save_begin_run();
     if(load_slot<0)retry_deaths=0;
@@ -3327,4 +3358,12 @@ bool campaign_play(const char *stage,int load_slot,UiChoice *next,FILE *journal)
         snprintf(current,sizeof current,"%s",following);
     }
     free(saved);return true;
+}
+bool campaign_play(const char *stage,int load_slot,UiChoice *next,FILE *journal) {
+    bool ok=play_from(stage,load_slot,next,journal);
+    while(ok && kept_stage[0] && *next==UI_LOAD && aptMainLoop()){
+        *next=UI_TITLE;
+        ok=play_from(stage,(int)ui_save_slot,next,journal);
+    }
+    release_stage();return ok;
 }

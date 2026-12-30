@@ -5,6 +5,7 @@ enum { PARTICLE_SOURCES=160 };
 typedef struct {uint16_t owner,effect;float interval;} ParticleSource;
 extern ParticleSource particle_sources[PARTICLE_SOURCES];
 bool particles_open(void);
+bool particles_rewind(void);
 void particles_close(void);
 void particles_surface_burst(unsigned owner,unsigned room,Point at,Point normal,const char *name);
 void particles_burst(unsigned owner,unsigned room,Point at,const char *name);

@@ -376,6 +376,15 @@ void room_motion_range(float travel){
 }
 bool room_load(RoomId first) {return renderer_open(first,NULL,NULL,first>=HOME);}
 bool room_campaign(const char *stage,Player *player,bool young) {return renderer_open(START_ROOM,stage,player,young);}
+// The renderer and everything it loaded for this level are still there.
+bool room_campaign_again(Player *player) {
+    if(!initialized)return false;
+    // The last frame may still be drawing from what is reset below.
+    if(C3D_FrameBegin(0))C3D_FrameEnd(0);
+    sampling=(Sampling){0};
+    if(!campaign_rewind() || !campaign_enter(campaign_start(player)))return false;
+    actor_rewind();return true;
+}
 bool room_campaign_enter(unsigned room) {
     return campaign_enter(room);
 }

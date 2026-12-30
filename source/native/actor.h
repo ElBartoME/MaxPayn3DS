@@ -26,6 +26,7 @@ bool actor_cast(unsigned count,const char *const *skins,const unsigned *entities
 bool actor_enemies(unsigned count);
 void actor_leave_enemies(void);
 void actor_close(void);
+void actor_rewind(void);
 void actor_step(Animation *anim, Clip gait, float speed, float dt);
 int actor_locomotion_style(Animation *anim,float forward,float side,bool crouched,Clip override,float dt,bool run_walk);
 int actor_locomotion(Animation *anim,float forward,float side,bool crouched,Clip override,float dt);

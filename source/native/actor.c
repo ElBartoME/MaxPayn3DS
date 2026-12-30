@@ -484,15 +484,20 @@ bool actor_cast(unsigned count,const char *const *names,const unsigned *entities
     return true;
 }
 void actor_leave_enemies(void) { close_rig(&enemy_rig); }
-void actor_close(void) {
-    close_skinner();
-    memset(face_variant,0,sizeof face_variant);
+// Forgets who stood where in which pose, but keeps the models.
+void actor_rewind(void) {
     memset(pose_blends,0,sizeof pose_blends);
-    has_hierarchy=false;exchange_from=0;memset(&outgoing_frames,0,sizeof outgoing_frames);
+    exchange_from=0;memset(&outgoing_frames,0,sizeof outgoing_frames);
     memset(&direction_frames,0,sizeof direction_frames);
     memset(aim_cache,0,sizeof aim_cache);aim_cache_next=0;memset(&aiming_frames,0,sizeof aiming_frames);
     memset(script_frames,0,sizeof script_frames);memset(action_frames,0,sizeof action_frames);memset(motion,0,sizeof motion);
     actor_leave_enemies();
+    active_cast=0;
+}
+void actor_close(void) {
+    close_skinner();
+    memset(face_variant,0,sizeof face_variant);
+    has_hierarchy=false;actor_rewind();
     for(unsigned i=0;i<CAST_SLOTS;i++){
         close_rig(cast_rigs+i);cast_names[i][0]=0;
         if(cast_instances[i].vertices)linearFree(cast_instances[i].vertices);

@@ -99,6 +99,14 @@ void particles_close(void) {
     free(groups);groups=NULL;free(layers);layers=NULL;free(drag);drag=NULL;free(drag_factors);drag_factors=NULL;drag_count=0;
     free(defs);defs=NULL;vertices=NULL;num_defs=num_pages=count=0;
 }
+// No effect in flight or attached. The definitions and pictures stay.
+bool particles_rewind(void) {
+    if(!defs || !vertices)return false;
+    memset(sprites,0,sizeof sprites);memset(particle_sources,0,sizeof particle_sources);
+    memset(attachments,0,sizeof attachments);
+    memset(shares,0,sizeof shares);memset(field_slot,0,sizeof field_slot);
+    memset(bursts,0,sizeof bursts);memset(boxes,0,sizeof boxes);cursor=0;seed=9173;return true;
+}
 bool particles_open(void) {
     particles_close();FILE *file=campaign_file("particles.pak");
     if(!file)return false;
@@ -176,15 +184,13 @@ bool particles_open(void) {
         if(ok)vertex_pages_open(&buffers,vertices,&binding,LIMIT*TRIANGLE_VERTICES*sizeof(*vertices),sizeof(Vertex),3,0x210);
     }
     if(!ok){particles_close();return false;}
-    num_defs=h.defs;memset(sprites,0,sizeof sprites);memset(particle_sources,0,sizeof particle_sources);
-    memset(attachments,0,sizeof attachments);
-    memset(shares,0,sizeof shares);memset(field_slot,0,sizeof field_slot);
+    num_defs=h.defs;
     blood_effect=police_effect=0;
     for(unsigned i=0;i<num_defs;i++){
         if(!strcmp(defs[i].name,"blood_medium"))blood_effect=i+1;
         if(!strcmp(defs[i].name,"light_policecar"))police_effect=i+1;
     }
-    memset(bursts,0,sizeof bursts);memset(boxes,0,sizeof boxes);cursor=0;seed=9173;return true;
+    return particles_rewind();
 }
 bool particles_valid(void) {
     for(unsigned i=0;i<PARTICLE_SOURCES;i++){

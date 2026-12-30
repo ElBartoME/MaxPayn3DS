@@ -234,6 +234,8 @@ void campaign_close(void) {
     fclose(world.file);memset(&world,0,sizeof world);
 }
 static bool prepare_stage(void);
+static unsigned prop_channels(const CampaignProp *prop);
+static void update_face_masks(StageRoom *room,const Solid *solid);
 static bool read_surfaces(const char *stage);
 static bool read_lamps(const char *stage){
     char path[64];snprintf(path,sizeof path,"%s.lights",stage);
@@ -331,6 +333,36 @@ bool campaign_open(const char *stage,bool actor_lights) {
     world.prepared=true;
     return true;
 fail:campaign_close();return false;
+}
+// Puts the level back as campaign_open left it. Everything the SD card was read
+// for stays: geometry, textures, lights and the authored collision.
+bool campaign_rewind(void){
+    if(!world.prepared)return false;
+    clear_room();
+    for(unsigned i=0;i<world.h.props;i++){
+        campaign_props[i]=(CampaignProp){.solid=true};
+        world.prop_bounds[i].moved=world.prop_bounds[i].placed=false;
+        memset(world.prop_bounds[i].matrix,0,sizeof world.prop_bounds[i].matrix);
+    }
+    for(unsigned i=0;i<world.h.rooms;i++){
+        StageRoom *r=world.rooms+i;
+        r->check_player=false;
+        while(r->guests){GuestMesh *next=r->guests->next;free(r->guests);r->guests=next;}
+        for(unsigned j=0;j<r->info.exits;j++){
+            Aperture *a=r->openings+j;
+            a->sound_checked=0;a->sound_revision[0]=a->sound_revision[1]=0;a->sound_opening=(Point){0};
+            a->sound_open=a->sound_center_open=false;
+        }
+        memcpy(r->live_blocks,r->blocks,(r->faces+15)/16*sizeof(SceneBounds));
+        for(unsigned j=0;j<r->info.solids;j++){
+            Solid *s=r->solids+j;
+            if(s->prop>=0)memcpy((Triangle*)r->solid_data+s->first,s->original,s->count*sizeof(Triangle));
+            s->moved=s->displaced=s->player_overlap=false;memset(s->matrix,0,sizeof s->matrix);
+            s->mask=prop_channels(s->prop<0?NULL:campaign_props+s->prop);
+            update_face_masks(r,s);
+        }
+    }
+    return true;
 }
 unsigned campaign_start(Player *player) {
     *player=(Player){.position=world.h.position,.yaw=world.h.yaw};return world.h.start;

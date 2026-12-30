@@ -129,11 +129,12 @@ static void medicine_close(void) {
     free_sample(&cabinet);
     free_sample(&dose);
 }
+void phone_silence(void) {
+    for(int i=2;i>=0;i--)ndspChnWaveBufClear(i);
+}
 void phone_close(void) {
     medicine_close();
-    ndspChnWaveBufClear(2);
-    ndspChnWaveBufClear(1);
-    ndspChnWaveBufClear(0);
+    phone_silence();
     ndspExit();
     free_sample(&ring);free_sample(&answer);free_sample(&shot);free_sample(&reload);
     free_sample(&pump_reload);free_sample(&pump);free_sample(&door);

@@ -214,6 +214,7 @@ static size_t streaming_budget(size_t available){
 }
 void pose_bank_prepare_cache(void){
 #ifdef __3DS__
+    if(frame_pool)return; // Kept from the last time this level was loaded.
     bool enhanced=false;
     APT_CheckNew3DS(&enhanced);
     if(prepare_frame_pool(streaming_budget(linearSpaceFree()),enhanced?64:32))ahead_open();
@@ -248,7 +249,10 @@ PoseCacheStats pose_bank_cache_stats(void){
     return (PoseCacheStats){frame_reads,frame_read_bytes,bytes,page_limit,frames_per_page};
 }
 
+static bool held;
+void pose_bank_hold(bool on){held=on;}
 void pose_bank_close(void) {
+    if(held)return;
     ahead_close();
     free(transition_rules);free(transition_actions);free(transition_pairs);
     transition_rules=NULL;transition_actions=NULL;transition_pairs=NULL;
@@ -506,6 +510,7 @@ static bool read_local_skeleton(void){
     return ok;
 }
 bool pose_bank_open(void) {
+    if(held && file)return true;
     pose_bank_close();file=campaign_file("poses.pak");if(!file)return false;
     struct {char tag[4];uint32_t skins,clips,bones;} h;
     if(fread(&h,sizeof h,1,file)!=1 || memcmp(h.tag,"MPP2",4) || h.skins>128 || h.clips>1024 || !h.bones || h.bones>64)goto fail;

@@ -25,5 +25,7 @@ void bank_attached_sound(unsigned owner,const char *group,const char *name,Point
 void bank_script_sound(unsigned owner,const char *group,const char *name,Point position,bool follow,bool force_spatial,const char *bone);
 void bank_stop_spatial(unsigned owner,const char *bone);
 void bank_clear(void);
+// Ends every sound like bank_clear, but keeps those preloaded for the level.
+void bank_silence(void);
 void bank_pause(bool paused);
 #endif

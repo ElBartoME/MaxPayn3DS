@@ -14,4 +14,5 @@ void medicine_preload(void);
 void medicine_sound(bool taking);
 void enemy_sound(bool shotgun,bool loading);
 void phone_close(void);
+void phone_silence(void);
 #endif

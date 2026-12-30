@@ -143,14 +143,18 @@ static void silence(unsigned slot) {
     int16_t *samples=v->samples;uint8_t *read_ahead=v->read_ahead;
     *v=(Voice){.samples=samples,.read_ahead=read_ahead};
 }
-void bank_clear(void) {
+void bank_silence(void) {
     for(unsigned i=0;i<VOICE_COUNT;i++)silence(i);
+    resumed=NULL;
+    free(sounds);sounds=NULL;scene_count=scene_capacity=0;last_tick=0;sample_clock=0;
+}
+void bank_clear(void) {
+    bank_silence();
     if(prefixes){
         for(unsigned i=0;i<record_count;i++)if(prefixes[i].owner)free(prefixes[i].data);
         memset(prefixes,0,record_count*sizeof(*prefixes));
     }
-    prefix_bytes=0;resumed=NULL;
-    free(sounds);sounds=NULL;scene_count=scene_capacity=0;last_tick=0;sample_clock=0;
+    prefix_bytes=0;
 }
 void bank_close(void) {
     if(reader){
