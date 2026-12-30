@@ -738,6 +738,10 @@ static void blast_sensors(const Projectile *p,float outer){
     // As in the original, a blast sets off the same sensors as a bullet. One
     // gas cylinder ignites its neighbours this way. The object that carries
     // the sensor doesn't shield it, anything else in between does.
+    // Only the burning barrels use damage_50cm. Their timers aren't marked for
+    // continuous updates, so the original doesn't run them unseen. Here they
+    // would wake the junkies who warm themselves at the fire.
+    if(!strcmp(types[p->type].name,"damage_50cm"))return;
     int prop;
     for(unsigned j=0,id;(id=director_shot_sensor(j,&prop))!=DIRECTOR_NONE;j++){
         const EntityState *e=director.state+id;

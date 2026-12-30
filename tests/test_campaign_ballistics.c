@@ -338,13 +338,13 @@ static void death_causes(void){
     assert(director_death(states+1)==DEATH_EXPLOSION && sinf(states[1].yaw)>.5f);
     ground=blast_passable=false;
 }
-static unsigned sensor_blast(Point sensor,bool enabled,bool passable){
+static unsigned sensor_blast(const char *type,Point sensor,bool enabled,bool passable){
     Effects fx={0};
     states[1]=(EntityState){.enabled=enabled,.hp=5000,.position=sensor};
     float radius=defs[1].radius;defs[1].radius=.2f;
     assert(open_fixture());ground=true;blast_passable=passable;
     sensor_entity=1;sensor_hits=0;sensor_owner=99;
-    assert(combat_launch("grenade",0,0,(Point){1.5f,1,3},(Point){0,0,1}));
+    assert(combat_launch(type,0,0,(Point){1.5f,1,3},(Point){0,0,1}));
     campaign_projectiles[0].velocity=(Point){0};
     for(unsigned i=0;i<300 && campaign_projectiles[0].active;i++)combat_tick(1.f/60,&fx);
     assert(!campaign_projectiles[0].active);
@@ -355,10 +355,13 @@ static unsigned sensor_blast(Point sensor,bool enabled,bool passable){
 // the next. Distance, a switched-off sensor and solid cover prevent it.
 static void blasts_reach_sensors(void){
     EntityState before=states[1];
-    assert(sensor_blast((Point){0,.5f,3},true,true) && sensor_owner==0);
-    assert(!sensor_blast((Point){0,.5f,60},true,true));
-    assert(!sensor_blast((Point){0,.5f,3},false,true));
-    assert(!sensor_blast((Point){0,-1,3},true,false));
+    assert(sensor_blast("grenade",(Point){0,.5f,3},true,true) && sensor_owner==0);
+    assert(!sensor_blast("grenade",(Point){0,.5f,60},true,true));
+    assert(!sensor_blast("grenade",(Point){0,.5f,3},false,true));
+    assert(!sensor_blast("grenade",(Point){0,-1,3},true,false));
+    // A burning mine or bottle does it at close range, a barrel fire doesn't.
+    assert(sensor_blast("damage_1m",(Point){1.5f,.9f,3},true,true));
+    assert(!sensor_blast("damage_50cm",(Point){1.5f,.9f,3},true,true));
     states[1]=before;
 }
 int main(int argc,char **argv){
