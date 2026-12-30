@@ -401,10 +401,18 @@ static bool update_sound(SceneSound *s,double now,bool immediate){
     }
     return true;
 }
+// The original's sound scripts give a few sounds a probability below 100%.
+// The packed bank doesn't carry it.
+static bool sound_happens(const char *key){
+    static const struct {const char *key;unsigned percent;} rare[]={
+        {"enemy/junkie_noise",40},{"debris/metal_plate_crash",20},{"projectiles/fraghit_generic",10}};
+    for(unsigned i=0;i<sizeof rare/sizeof *rare;i++)if(!strcmp(rare[i].key,key))return rand()%100<(int)rare[i].percent;
+    return true;
+}
 static void effect(Emitter e,const char *group,const char *name,bool force_spatial) {
     if(!ready)return;
     char key[80];if(snprintf(key,sizeof key,"%s/%s",group,name)>=(int)sizeof key)return;
-    const Record *r=find_clip(key);if(!r)return;
+    const Record *r=find_clip(key);if(!r || !sound_happens(key))return;
     e.spatial=e.spatial && (force_spatial || (r->flags&2));
     e.carries=e.carries && !(r->flags&1);
     if(e.spatial){

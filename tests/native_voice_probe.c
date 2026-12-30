@@ -134,7 +134,17 @@ static void verify_interludes(void){
     silence(0);voices[0].samples=NULL;records=NULL;record_count=0;ready=false;music_level=1;
 }
 
+static unsigned happens(const char *key){
+    unsigned n=0;for(unsigned i=0;i<20000;i++)n+=sound_happens(key);
+    return (n+100)/200;
+}
+static void verify_rare_sounds(void){
+    assert(abs((int)happens("enemy/junkie_noise")-40)<=2);
+    assert(abs((int)happens("debris/metal_plate_crash")-20)<=2);
+    assert(happens("enemy/junkie_alert")==100 && happens("enemy/mobster_noise")==100);
+}
 int main(void){
+    verify_rare_sounds();
     verify_resident_loop();
     verify_spatial_stops();
     verify_interludes();
