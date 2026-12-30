@@ -990,6 +990,9 @@ static struct {
     Point *posed;uint32_t *colors;unsigned points; // The worker's own scratch.
     unsigned fpscr;bool stop;
 } skinner;
+// Bodies seen through two openings are prepared twice, and the second time their
+// blend history moves to another slot. A queued body keeps its own palette.
+static Matrix skin_palettes[CAST_SLOTS+1][MAX_BONES];
 static const SkinJob *next_skin_job(bool worker){
     LightLock_Lock(&skinner.lock);
     const SkinJob *job=skinner.taken<skinner.count?skinner.jobs+skinner.taken++:NULL;
@@ -1103,7 +1106,8 @@ void actor_prepare(const Animation *a,float pitch,unsigned instance,bool embedde
     DrawVertex *buffer=cast?cast->vertices:r->buffer[slot];
     stamp->hand=palette[r->mesh.socket];
     stamp->left_hand=offhand_socket(palette+arms[1].hand,stamp->hand);
-    SkinJob job={NULL,r,history->displayed,&stamp->light,buffer,a->weapon,embedded_weapon,stamp};
+    memcpy(skin_palettes[instance],palette,bytes);
+    SkinJob job={NULL,r,skin_palettes[instance],&stamp->light,buffer,a->weapon,embedded_weapon,stamp};
     // Alone, the player is skinned at once: actor_center() reads the result.
     if((cast || (!instance && skinner.count)) && queue_skin(&job))return;
     skin(&job,r->posed,r->colors);flush_skin(&job);
