@@ -100,6 +100,10 @@ static void verify_latest_checkpoint(void) {
     loaded=save_read(0,&header);
     assert(loaded && !strcmp(header.room,"checkpoint"));free(loaded);
 
+    SaveHeader old={.generation=7},older={.generation=5},first,second;
+    assert(save_info(4,&first) && save_info(0,&second) && save_newer(&second,&first) && !save_newer(&first,&second));
+    assert(save_newer(&first,&old) && !save_newer(&old,&first) && !save_newer(&old,&older) && !save_newer(&older,&old));
+
     save_begin_run();
     assert(save_latest(0)==-1);
     loaded=save_read(3,&header);

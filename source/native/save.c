@@ -132,6 +132,10 @@ bool save_menu_info(unsigned slot,SaveHeader *h){
     *h=menu_headers[slot];
     return true;
 }
+// Counters of old builds are separate for each slot and can't be compared.
+bool save_newer(const SaveHeader *a,const SaveHeader *b){
+    return ordered_generation(a->generation) && later_generation(a->generation,b->generation);
+}
 bool save_loadable(unsigned slot){
     SaveHeader h;
     return save_loadable_info(slot,&h);

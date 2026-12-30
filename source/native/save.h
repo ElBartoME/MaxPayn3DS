@@ -31,6 +31,8 @@ unsigned save_autosave_slot(const char *stage);
 void save_begin_run(void);
 // Most recent intact save actually loaded or written in this run for the mode.
 int save_latest(unsigned automatic_slot);
+// Order of two saves in different slots. The console's clock plays no part.
+bool save_newer(const SaveHeader *a,const SaveHeader *b);
 void *save_read(unsigned slot,SaveHeader *header);
 bool save_write(unsigned slot,const char *stage,const char *room,uint32_t signature,const void *data,size_t size);
 #endif

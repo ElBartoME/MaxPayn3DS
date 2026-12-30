@@ -69,6 +69,35 @@ static void options_checks(void){
     }
     new_model=false;
 }
+static int press_continue(void){
+    step=steps=0;ui_save_slot=99;
+    inputs[steps++]=KEY_A;
+    return menu_loop(false,false,NULL,NULL)==UI_LOAD?(int)ui_save_slot:-1;
+}
+static void damage_save(const char *name){
+    FILE *bad=fopen(name,"rb+");
+    assert(bad && !fseek(bad,sizeof(SaveHeader),SEEK_SET) && fputc('!',bad)!=EOF && !fclose(bad));
+}
+static void continue_checks(void){
+    // The newest story save wins, whichever slot it is in.
+    assert(save_write(0,"p1_l1-1","auto",1,"test",4) && press_continue()==0);
+    assert(save_write(1,"p1_l1-1","quick",1,"test",4) && press_continue()==1);
+    assert(save_write(0,"p1_l1-2","auto",1,"test",4) && press_continue()==0);
+    assert(save_write(7,"p1_l1-2","manual",1,"test",4) && press_continue()==7);
+    // Neither the tutorial nor the bonus mode belongs to the story.
+    assert(save_write(SAVE_TRAINING,"tutorial","entry",1,"test",4) && press_continue()==7);
+    assert(save_write(SAVE_BONUS,"end_combat","entry",1,"test",4) && press_continue()==7);
+    assert(save_write(8,"tutorial","entry",1,"test",4) && press_continue()==7);
+    // A damaged save is passed over, even after the menu has read its header.
+    refresh_shortcuts(false);damage_save("sdmc:/3ds/maxpayne/save07a.dat");
+    assert(press_continue()==0);
+    assert(save_write(1,"p1_l1-2","quick",1,"test",4) && press_continue()==1);
+    for(unsigned slot=0;slot<=SAVE_BONUS;slot++)for(int bank='a';bank<='b';bank++){
+        char name[64];snprintf(name,sizeof name,"sdmc:/3ds/maxpayne/save%02u%c.dat",slot,bank);remove(name);
+        SaveHeader header;save_loadable_info(slot,&header);
+    }
+    refresh_shortcuts(false);assert(continue_slot()<0);
+}
 static void quicksave_checks(void){
     char scratch[48];
     snprintf(scratch,sizeof scratch,"quickslot-%ld",(long)getpid());
@@ -104,6 +133,7 @@ static void quicksave_checks(void){
     assert(!remove("sdmc:/3ds/maxpayne/save01a.dat"));
     assert(pause_input(KEY_Y,0,false)==UI_RESUME && !slot_valid[1] && !any_save);
     assert(!remove("sdmc:/3ds/maxpayne/save01b.dat"));
+    continue_checks();
     assert(!rmdir("sdmc:/3ds/maxpayne") && !rmdir("sdmc:/3ds") && !rmdir("sdmc:"));
     assert(!chdir("..") && !rmdir(scratch));
 }
@@ -150,7 +180,9 @@ static void navigation_checks(void){
     slot_valid[12]=true;
     assert(next_menu_page(LOAD_SLOTS,4,false)==12 && next_menu_page(LOAD_SLOTS,12,false)==2);
     slot_valid[12]=false;
-    assert(menu_first(ROOT,false)==2); // No autosave: start on New Game, not Tutorial.
+    assert(menu_first(ROOT,false)==0); // A manual save is enough for Continue.
+    slot_valid[2]=slot_valid[5]=false;slot_valid[SAVE_TRAINING]=slot_valid[SAVE_BONUS]=true;
+    assert(menu_first(ROOT,false)==2); // No story save: start on New Game, not Tutorial.
     assert(menu_keys(KEY_CPAD_UP)==KEY_DUP && menu_keys(KEY_CPAD_RIGHT|KEY_A)==(KEY_DRIGHT|KEY_A));
     MenuRepeat repeat={0};
     assert(menu_repeat(&repeat,KEY_DDOWN,KEY_DDOWN,0,true,false)==KEY_DDOWN);

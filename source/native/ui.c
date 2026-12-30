@@ -531,6 +531,15 @@ static void refresh_shortcuts(bool paused){
     // headers validated during the intro or after a completed save.
     any_save=check_slot(paused?1:0);
     for(unsigned i=0;!any_save && i<=SAVE_BONUS;i++)any_save=check_slot(i);
+    if(!paused)for(unsigned i=0;i<SAVE_COUNT;i++)check_slot(i);
+}
+// Continue takes the newest story save: automatic, quick or manual.
+static int continue_slot(void){
+    int best=-1;
+    for(unsigned i=0;i<SAVE_COUNT;i++)
+        if(slot_valid[i] && !save_autosave_slot(slot_info[i].stage) &&
+           (best<0 || save_newer(slot_info+i,slot_info+best)))best=i;
+    return best;
 }
 static void refresh_slots(void) {
     for(unsigned i=0;i<=SAVE_BONUS;i++){
@@ -612,7 +621,7 @@ static void control_help(enum Page page,const Entry *entry) {
 static bool enabled(const Entry *e,bool paused) {
     if(e->action==QUICKSAVE)return paused && allow_save;
     if(e->action==QUICKLOAD)return paused && slot_valid[1];
-    return (e->action!=ANIMATIONS || (paused && pose_bank_count())) && (e->action!=NEWGAME || (modes&(1u<<e->argument))) && (e->action!=RESUME || paused || slot_valid[0]) && (e->action!=BONUS || cleared) &&
+    return (e->action!=ANIMATIONS || (paused && pose_bank_count())) && (e->action!=NEWGAME || (modes&(1u<<e->argument))) && (e->action!=RESUME || paused || continue_slot()>=0) && (e->action!=BONUS || cleared) &&
         (e->action!=SUB || e->argument!=LOAD_SLOTS || any_save) && (e->action!=SUB || e->argument!=SAVE_SLOTS || allow_save);}
 enum { ROOT_Y=40, ROOT_PITCH=54, MENU_Y=46, MENU_PITCH=40 };
 static int menu_rows(enum Page page){
@@ -1003,7 +1012,10 @@ static UiChoice menu_loop(bool paused,bool can_save,UiPauseFrame redraw,void *co
         switch(e->action) {
         case QUICKSAVE:ui_save_slot=1;return UI_SAVE;
         case QUICKLOAD:if(select_save(1))return UI_LOAD;break;
-        case RESUME:if(paused)return UI_RESUME;if(select_save(0))return UI_LOAD;break;
+        case RESUME:
+            if(paused)return UI_RESUME;
+            for(int slot;(slot=continue_slot())>=0;slot_valid[slot]=false)if(select_save(slot))return UI_LOAD;
+            break;
         case ANIMATIONS:return UI_ANIMATIONS;
         case CALIBRATE:calibrate_gyro();dirty=true;break;
         case BONUS:return UI_BONUS;
