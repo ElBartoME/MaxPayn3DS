@@ -2,43 +2,93 @@
 
 ## Unreleased
 
-- Graphic novels turn their pages and end by themselves once the narration is over, and play their own music. Pages load ahead, so turning one no longer pauses the picture or the music.
-- Play the main menu music while the game is paused. The level's music goes on from where it stopped.
-- Hear scripted sounds from rooms further away, such as the scream when going upstairs in the prologue.
-- Keep changed settings after a restart. Only the first change was ever stored.
+### Windows and Xbox versions
+
+- Convert the game from a Windows copy as well as from an Xbox disc image. Place the `Max Payne` folder beside the installer.
 - One `maxpayne.3dsx` for both versions of the game. The data moves to `/3ds/maxpayne/pc/` and `/3ds/maxpayne/xbox/`. With both on the SD card, the game asks at the start which one to play; with one, it starts that one. Each version has its own saves, and existing saves are copied to the version they belong to.
-- Fit the 3D depth of cutscenes to each shot, so close-ups no longer strain the eyes. A face to look at stays close to the screen.
+- Run the installer again after updating, since the data has moved. It also adds the graphic novels' music, Max's own voice (`max_hits.bank`), Vinnie's sunglasses and corrected walking links. Keep your saves.
+
+### Performance and loading
+
 - Run at about 60 fps in 3D on a New 3DS. Skinning, floor shadows and the lower screen use its second application core, room geometry lies in video memory, and only what a doorway or the view shows is drawn.
 - Run the opening cutscene of Part I, Chapter 1 in 3D at close to 60 fps instead of 34. Cutscenes no longer draw what the black bars cover, and the textures a room uses most go to video memory.
-- Keep bullets closer to where they are aimed, as in the original games. They were spread too evenly, so more of them missed from about 10 metres on: 37 % of the Beretta rounds at a standing enemy 15 metres away, instead of 14 %.
-- Raise and lower the difficulty in the original games' small steps, by their rules. One good chapter used to jump straight to the hardest level.
+- Load a save of the level being played, or retry after death, without reading the whole level from the SD card again.
+- Let somebody who falls on a stair between two rooms land on its steps, and load a save made while anyone was falling. It ended with "Could not load level".
+
+### Camera and rendering
+
+- Fit the 3D depth of cutscenes to each shot, so close-ups no longer strain the eyes. A face to look at stays close to the screen.
+- Show the next room to both eyes when one of them almost touches a doorway. Part of the picture was black in one eye, such as beside the video shop at the start of Part I, Chapter 5.
+- Keep the widescreen bars of cutscenes black in every frame.
+- Draw what lies beyond the second doorway. Long corridors and stairways are cut into several rooms, and everything after the third opening stayed black, such as the bottom of the stairs in Roscoe Street Station.
 - Show rooms through windows that a level closes from one side only, such as the hotel window at the start of Part I, Chapter 3. They were black.
 - Show the short camera shots that leave Max under control, such as the close-up of the guard behind the gate in Roscoe Street Station. The view used to stay on Max.
+- Draw characters who can be seen through two openings at once, such as the men below the skylight in Part I, Chapter 7. Only their gun was visible. This came with the skinning on the second application core.
+- Draw a car in every room it drives through. In the opening of Part I, Chapter 5 it was missing when it hit the truck.
+- Vinnie Gognitti wears his sunglasses. The converter adds what a skin always wears.
+
+### Combat
+
+- Keep bullets closer to where they are aimed, as in the original games. They were spread too evenly, so more of them missed from about 10 metres on: 37 % of the Beretta rounds at a standing enemy 15 metres away, instead of 14 %.
+- Raise and lower the difficulty in the original games' small steps, by their rules. One good chapter used to jump straight to the hardest level.
 - Throw killed characters back as the original does: 3.6 metres for a shotgun, less for a pistol. They stop at walls and fall off edges.
 - Rest dead bodies on stairs and slopes instead of letting them sink into the steps, and draw a body whole when it lies through a doorway.
+- Keep the guns of killed characters in the level. Some fell through a wall or the floor and were gone.
+- Lay dropped guns flat on the floor. They kept the angle of their last tumble, which left shotguns half in the ground.
+- Do not fire again after a shot that ends in a fall, and keep Max alive for the whole shoot-dodge, as in the original.
+- Let Molotov cocktails and grenade launcher rounds explode at doorways and walls. Some vanished instead.
+- Let explosions set off gas cylinders and other objects that react to shots, unless solid cover is in between.
+- Flash the lower screen red when Max is hit, stronger and longer for heavier hits as in the PC game.
+
+### Movement and characters
+
+- Let Max slide along slanted walls, edges and door frames instead of getting stuck on them.
+- Stop Max from walking through people, and keep companions from walking into him. Whoever he leans on lets him pass.
+- Let characters walk on where a stair passes from one room to the next, over steps that belong to the room below, and around a post in a doorway. Enemies stopped at the top of the stairs in Part I, Chapter 7.
+- Let characters open a closed door that they reach at the border of a room, and go on down stairs behind it. Gognitti stood outside the door after the helicopter.
+- Stop characters from walking straight up walls. The converter had made every ledge one can drop from into one that can be climbed as well. In Part I, Chapter 7 Vinnie fell into the pit on his way to the elevator, depending on the frame rate.
+- Turn a character who has been sent somewhere to the direction that place faces, as the original does. The man with the shotgun below the old stairs in Part I, Chapter 2 stood with his back to them and noticed Max only from two metres away. In Part I, Chapter 6 Max aimed past the man he talks to about the laundromat.
+- Turn characters at the speed the original gives them when they set off in another direction or aim at a marker, instead of at once. In Part I, Chapter 7 Vinnie snapped round as he shot at Max and again as he ran.
+- Keep characters that a script has made nonreactive from noticing Max, as in the original. Gognitti started the cutscenes from the end of the level as soon as Max reached the helicopter.
+
+### Cutscenes and scripts
+
+- Let a character who executes another in a scene hit with the first round. In Part I, Chapter 2 the first shot went past the victim, who died five seconds later.
+- Let characters shoot at the target a script gives them through openings that are only closed for the view. Vinnie fires at Max from the elevator.
+- Let scripted walks pass openings that a script switched off for the view, as in the original. Gognitti missed the lift in Part I, Chapter 7.
+- Throw Vinnie and Max from the train to the roof at the start of Part I, Chapter 7. Both fell beside it.
+- Keep killed characters from starting a conversation, such as the men at the start of Part I, Chapter 4.
+- Let companions talk only while they stand, not every ten seconds on the way.
+
+### Graphic novels and controls
+
+- Graphic novels turn their pages and end by themselves once the narration is over, and play their own music. Pages load ahead, so turning one no longer pauses the picture or the music.
+- Fade to black before a graphic novel and back after it, a quarter of a second each, as in the original.
+- Turn a graphic novel page before the cutscene after it speaks the same last line again.
 - Use the object Max faces instead of the nearest one. An unread graphic novel goes first, such as the radio in Part I, Chapter 3.
 - Show the "!" only at story objects, not at every drawer and cabinet.
 - Show pickups in closed cabinets. They appeared only once the door was open.
-- Turn a graphic novel page before the cutscene after it speaks the same last line again.
-- Pause the voices of a level while a graphic novel is open.
-- Play voices and explosions to the end. Rats, footsteps and falling debris pushed them out, such as the distant bomb and Max's line after it in Part I, Chapter 2.
-- Let a character who executes another in a scene hit with the first round. In Part I, Chapter 2 the first shot went past the victim, who died five seconds later.
-- Turn a character who has been sent somewhere to the direction that place faces, as the original does. The man with the shotgun below the old stairs in Part I, Chapter 2 stood with his back to them and noticed Max only from two metres away.
-- Draw what lies beyond the second doorway. Long corridors and stairways are cut into several rooms, and everything after the third opening stayed black, such as the bottom of the stairs in Roscoe Street Station.
+- Continue with the newest save, be it automatic, quick or manual. It was always the autosave.
+- Keep changed settings after a restart. Only the first change was ever stored.
+- Remove the question mark at the end of captions.
+
+### Sound and music
+
+- Play the main menu music while the game is paused. The level's music goes on from where it stopped.
+- Keep the music playing through shoot-dodges, and after a failed read from the SD card. In Part I, Chapter 4 it ended with the jump through the skylight.
 - Store the background track of a level in saves, and loops that have no place in the level. After loading, the station, the wind and the city were silent until the next track started. Older saves get the track that belongs closest to where Max stands.
-- Flash the lower screen red when Max is hit, stronger and longer for heavier hits as in the PC game.
-- Lay dropped guns flat on the floor. They kept the angle of their last tumble, which left shotguns half in the ground.
-- Turn characters at the speed the original gives them when they set off in another direction or aim at a marker, instead of at once. In Part I, Chapter 7 Vinnie snapped round as he shot at Max and again as he ran.
-- Let Max groan with his own voice when he is hit. The game has these recordings but plays the mobsters' for him. They are in `max_hits.bank` in the `campaign` folder; without that file nothing changes.
-- Keep characters that a script has made nonreactive from noticing Max, as in the original. Gognitti started the cutscenes from the end of the level as soon as Max reached the helicopter.
-- Let characters open a closed door that they reach at the border of a room, and go on down stairs behind it. Gognitti stood outside the door after the helicopter.
-- Let characters walk on where a stair passes from one room to the next, over steps that belong to the room below, and around a post in a doorway. Enemies stopped at the top of the stairs in Part 1, Chapter 7.
-- Let somebody who falls on a stair between two rooms land on its steps, and load a save made while anyone was falling. It ended with "Could not load level".
-- Let scripted walks pass openings that a script switched off for the view, as in the original. Gognitti missed the lift in Part 1, Chapter 7.
-- Characters no longer walk straight up walls. The converter had made every ledge one can drop from into one that can be climbed as well. In Part I, chapter 7 Vinnie fell into the pit on his way to the elevator, depending on the frame rate.
-- Characters shoot at the target a script gives them through openings that are only closed for the view. Vinnie fires at Max from the elevator.
-- Vinnie Gognitti wears his sunglasses. The converter adds what a skin always wears.
-- Draw characters who can be seen through two openings at once, such as the men below the skylight in Part I, Chapter 7. Only their gun was visible. This came with the skinning on the second application core.
+- Pause the voices of a level while a graphic novel is open.
+- Hear scripted sounds from rooms further away, such as the scream when going upstairs in the prologue.
+- Play voices and explosions to the end. Rats, footsteps and falling debris pushed them out, such as the distant bomb and Max's line after it in Part I, Chapter 2.
+- Play every sound at the volume the original gives it, and let steady noises such as washing machines fade with distance as fast as there.
+- Play occasional sounds, such as the shouts of the junkies, only as often as the original.
+- Let Max groan with his own voice when he is hit. The game has these recordings but plays the mobsters' for him. They are in `max_hits.bank` in the `campaign` folder; without that file he sounds as before.
+
+### Effects
+
+- Show the explosion of the bombed door before Max meets Alex. Effects behind a door that opens in the same moment were dropped.
+- Show the flame of a shot gas cylinder while it snows.
+- Do not light the foam of a fire extinguisher as a fire.
 
 ## 0.4.7 — 2026-12-28
 
