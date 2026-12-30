@@ -289,7 +289,7 @@ static void direct_hit(unsigned owner,int actor,unsigned room,const Hit *hit,Poi
 }
 typedef struct {
     unsigned room;
-    Point start,direction;
+    Point start,direction,aim;
     Hit hit;
     int actor,prop;
     float travel;
@@ -352,6 +352,7 @@ static bool cast_path(RayPath *r,float range,unsigned owner,float damage,bool re
         // A sensor on the far side may already contain the entry point.
         r->continuing=false;
         r->room=exit.room;r->direction=campaign_transform(&exit,r->direction,true);
+        r->aim=campaign_transform(&exit,r->aim,true);
         float step=fminf(.002f,remaining-boundary);
         r->start=along(campaign_transform(&exit,r->hit.point,false),r->direction,step);
         remaining-=boundary+step;r->travel+=boundary+step;
@@ -568,6 +569,23 @@ bool combat_eject_case(Projectile *p,const char *name,int side,float yaw){
 bool combat_launch(const char *name,unsigned owner,unsigned room,Point origin,Point forward) {
     return launch_projectile(name,owner,room,origin,forward,NULL,NULL);
 }
+// The hand may reach through a wall or a doorway. A projectile that starts there
+// with its owner's room meets no wall or floor and leaves the level.
+static void follow_hand(unsigned owner,bool large,unsigned *room,Point chest,Point *hand,Point *forward){
+    Point reach=along(*hand,chest,-1);float arm=length(reach);
+    if(arm<=.001f)return;
+    RayPath path={.room=*room,.start=chest,.direction=along((Point){0},reach,1/arm),.aim=*forward,
+        .large=large,.geometry_only=true};
+    bool struck=cast_path(&path,arm,owner,0,false);
+    *hand=struck?along(path.hit.point,path.hit.normal,.03f):path.hit.point;
+    *room=path.room;*forward=path.aim;
+}
+bool combat_throw(const char *name,unsigned owner,unsigned room,Point chest,Point hand,Point forward){
+    int id=projectile_id(name);
+    if(id<0)return false;
+    follow_hand(owner,contacts && !contacts[id].small,&room,chest,&hand,&forward);
+    return combat_launch(name,owner,room,hand,forward);
+}
 bool combat_launch_attached(const char *name,unsigned owner,unsigned room,Point origin,const Point axes[3]){
     return launch_projectile(name,owner,room,origin,axes[2],NULL,axes);
 }
@@ -637,17 +655,7 @@ bool combat_drop_on_death(unsigned owner,const char *weapon,Point chest,Point ha
     for(unsigned i=0;i<drop_count;i++){
         unsigned type=drops[i].type;
         if(contacts[type].on_death && !strcmp(weapon,types[type].drop)){
-            // The hand may reach through a wall or a doorway. A gun that starts
-            // there with its owner's room has no floor and falls out of the level.
-            unsigned room=e->room;Point origin=hand,reach=along(hand,chest,-1);float arm=length(reach);
-            if(arm>.001f){
-                RayPath path={.room=room,.start=chest,.direction=along((Point){0},reach,1/arm),
-                    .large=!contacts[type].small,.geometry_only=true};
-                bool struck=cast_path(&path,arm,owner,0,false);
-                origin=struck?along(path.hit.point,path.hit.normal,.03f):path.hit.point;
-                if(path.room!=room){room=path.room;forward=path.direction;}
-            }
-            if(!combat_launch(types[type].name,owner,room,origin,forward))return false;
+            if(!combat_throw(types[type].name,owner,e->room,chest,hand,forward))return false;
             break;
         }
     }
@@ -848,9 +856,10 @@ static void tick_projectiles(float dt,Effects *effects,bool settling) {
             // Report the actual flight, including free travel before impact.
             // Stationary damage fields, loose pickups and debris do not count.
             bool report=!settling && speed*dt>0 && (type->damage>0 || type->count);
-            // A ray does not see a surface that is less than 1 mm away. A slow
-            // object that stopped so close to the floor would fall through it.
-            float skin=type->drop[0] || type->timed || (v && v->debris)?.002f:0;
+            // A ray does not see a surface that is less than 1 mm away. An
+            // object whose step ends so close to a wall or a floor would pass
+            // through it on the next one.
+            float skin=speed>.00001f?.002f:0;
             bool struck=cast_path(&ray,speed*dt+skin,p->owner,type->damage,report);
             if(!struck)ray.hit.point=along(ray.hit.point,ray.direction,-skin);
             bool lobbed=type->timed && type->gravity>0 && type->damage>0;

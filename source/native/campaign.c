@@ -707,7 +707,7 @@ static void release_round(unsigned id,int gun,int side,bool quiet){
         if(actor_projectile_frame(body,a,gun==PIPE?"neck":"head",&origin,axes))
             combat_launch_attached(gun_round[gun],id,e->room,origin,axes);
     }else if(gun==GRENADE || gun==MOLOTOV || gun==M79)
-        combat_launch(gun==M79?"bullet_m79":guns[gun].id,id,e->room,muzzle,aim.forward);
+        combat_throw(gun==M79?"bullet_m79":guns[gun].id,id,e->room,eye,muzzle,aim.forward);
     else if(gun==PUMP || gun==SAWED || gun==JACKHAMMER){
         const char *group=gun==PUMP?"bullet_pumpshotgun_group":gun==SAWED?"bullet_sawedshotgun_group":"bullet_jackhammer_group";
         combat_hitscan(id,e->room,&aim,eye,muzzle,2,guns[gun].damage,100,gun_round[gun],motion_effects);

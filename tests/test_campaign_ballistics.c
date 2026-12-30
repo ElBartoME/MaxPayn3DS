@@ -116,7 +116,7 @@ bool campaign_ray_wall(unsigned room,Point from,Point direction,float limit,Hit 
     }
     if(room!=1 || !wall_x || direction.x<=0)return floor;
     float d=(wall_x-from.x)/direction.x;
-    if(d<0 || d>limit)return floor;
+    if(d<.001f || d>limit)return floor; // The level's rays skip the first millimetre too.
     *hit=(Hit){{wall_x,from.y+d*direction.y,from.z+d*direction.z},{-1,0,0},d,0};
     *prop=wall_prop;return true;
 }
@@ -703,6 +703,23 @@ int main(int argc,char **argv){
         assert(open_fixture());wall_x=1;states[1].room=1;states[1].loot_collected=false;
         assert(combat_drop_on_death(1,"berettadual",(Point){.7f,1.1f,0},(Point){1.2f,1.1f,0},camera.forward));
         assert(campaign_projectiles[0].active && campaign_projectiles[0].position.x<1);wall_x=0;states[1].room=0;
+        // A bottle leaves the hand beyond the doorway Max stands in front of,
+        // or on his side of a wall that his hand reaches through.
+        assert(open_fixture());director.exits[0]=true;ground=false;wall_x=3;
+        assert(combat_throw("molotov",0,0,(Point){0,1.4f,.8f},(Point){0,1.4f,1.3f},(Point){0,0,1}));
+        assert(campaign_projectiles[0].room==1 && fabsf(campaign_projectiles[0].position.x-.3f)<.001f &&
+               campaign_projectiles[0].velocity.x>8);
+        for(unsigned i=0;i<30 && !campaign_projectiles[0].exploding;i++)combat_tick(1.f/60,&fx);
+        assert(campaign_projectiles[0].exploding && campaign_projectiles[0].position.x<3);
+        assert(open_fixture());wall_x=1;
+        assert(combat_throw("molotov",0,1,(Point){.7f,1.4f,0},(Point){1.2f,1.4f,0},(Point){1,0,0}));
+        assert(campaign_projectiles[0].room==1 && campaign_projectiles[0].position.x<1);
+        // A step that ends right in front of a wall must not pass it on the next one.
+        assert(open_fixture());
+        assert(combat_launch("molotov",0,1,(Point){0,1.4f,0},(Point){1,0,0}));
+        campaign_projectiles[0].velocity=(Point){10,0,0};campaign_projectiles[0].position.x=1-10.f/60-.0005f;
+        combat_tick(1.f/60,&fx);combat_tick(1.f/60,&fx);
+        assert(campaign_projectiles[0].exploding && campaign_projectiles[0].position.x<1);wall_x=0;
         assert(open_fixture());states[1].loot_collected=false;
         assert(combat_drop_on_death(1,"baseballbat",muzzle,muzzle,camera.forward) && !campaign_projectiles[0].active);
         assert(open_fixture());ground=true;

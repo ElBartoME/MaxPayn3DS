@@ -17,6 +17,8 @@ bool combat_open(void);
 void combat_close(void);
 bool combat_valid(void);
 bool combat_launch(const char *type,unsigned owner,unsigned room,Point origin,Point forward);
+// Launches from a hand, following the arm from the chest through a doorway.
+bool combat_throw(const char *type,unsigned owner,unsigned room,Point chest,Point hand,Point forward);
 bool combat_launch_attached(const char *name,unsigned owner,unsigned room,Point origin,const Point axes[3]);
 // Authored object emitters carry roll/pitch as well as their forward direction.
 bool combat_launch_oriented(const char *name,unsigned owner,unsigned room,Point origin,Point forward,Point up);
