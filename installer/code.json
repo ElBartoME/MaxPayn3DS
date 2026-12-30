@@ -1,20 +1,20 @@
 {
   "builder_format": 1,
   "version": "0.4.7",
-  "source_sha256": "12470fccc785cb6dfdb059db2c596fa475eb85f1e5bee0ab674a6cbaf5a66d2f",
+  "source_sha256": "ba8e4dee847e7a4d59c998c47cebc4486c36066d8ae4ded0d74fd6f84408d7f4",
   "languages": {
     "en": {
       "files": {
-        "engine.bin": "768c57e18203bcd54f8ea5ffb53c0c23a72bbc76ff019e0163620c59bf6d4884",
+        "engine.bin": "fa18c20261900ab216dc3dbaead7d3e7309329a0c770d84fd37f6e62f46f3582",
         "maxpayne.smdh": "0499a4ba3d9040969ab8ac79429ece79a9f65b9de4fdf02f46e96864f594d427",
-        "MaxPayn3DS-Mini-EN.cia": "292aae386d1ac4eae0c9fa0b1348ee3e4885d9ceaa0ddf0597f792613722823a"
+        "MaxPayn3DS-Mini-EN.cia": "ec3cdcc1ca6c620c48d254b00c4a79b2c22a02bbfda6dac8c1c9690ed167d821"
       }
     },
     "ru": {
       "files": {
-        "engine.bin": "129278eb7a5f7467f9deb58251b0e9302158c67e21c7ccbe6ae16934c30591ba",
+        "engine.bin": "9077a03c61107194b8775f0d62e2c34bc822f7020bfda14559b601cbbdbe5c0c",
         "maxpayne.smdh": "3bc4738e7a167854423e0c5846ec4db5797de6591a6c4591b0310d20104bd044",
-        "MaxPayn3DS-Mini-RU.cia": "37360733dcc573d4a245d5aacb590f13c6d3b92de57a74a9480c67f5e19dfd17"
+        "MaxPayn3DS-Mini-RU.cia": "502e0debdf6a54e0b3cbdd238bd55103c7b12cd4ec4e7924d11e60f3c10a1b72"
       }
     }
   }
