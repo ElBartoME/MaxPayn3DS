@@ -38,7 +38,7 @@
 - Characters no longer walk straight up walls. The converter had made every ledge one can drop from into one that can be climbed as well. In Part I, chapter 7 Vinnie fell into the pit on his way to the elevator, depending on the frame rate.
 - Characters shoot at the target a script gives them through openings that are only closed for the view. Vinnie fires at Max from the elevator.
 - Vinnie Gognitti wears his sunglasses. The converter adds what a skin always wears.
-- Draw characters who can be seen through two openings at once, such as the men below the skylight at the end of Part I, Chapter 7. Only their gun was visible. This came with the skinning on the second application core.
+- Draw characters who can be seen through two openings at once, such as the men below the skylight in Part I, Chapter 7. Only their gun was visible. This came with the skinning on the second application core.
 
 ## 0.4.7 — 2026-12-28
 
