@@ -63,6 +63,37 @@ static void weapon_ledge(void){
     director_close();campaign_close();
 }
 
+// Gognitti flees through a door with a sensor of his own on its floor, and down
+// a stair whose last node lies just below the opening to the next floor.
+static void fleeing_gognitti(void){
+    assert(director_open("p1_l4-1",NULL,NULL));
+    unsigned who=director_find("::startroom::gognitti"),leaf=director_find("::inside_room::door_dummy1::door");
+    unsigned sensor=director_find("::inside_room::door_dummy1::door::gognitti_t_door");
+    assert(who<director.count && leaf<director.count && sensor<director.count);
+    unsigned room=director.state[sensor].room;
+    director_close();campaign_close();
+    open_stage("p1_l4-1",room);
+    EntityState *npc=director.state+who;
+    unsigned door=prop_of("::inside_room::door_dummy1::door");
+    npc->room=room;npc->position=(Point){4.92f,-1.5f,-3.52f};
+    director.controls=true;
+    assert(!director_push_door(who,door+1) && director.state[leaf].clip==DIRECTOR_NONE);
+    npc->position.x+=3;
+    assert(!director_push_door(who,door));
+    npc->position.x-=3;
+    assert(director_push_door(who,door) && director.state[leaf].clip!=DIRECTOR_NONE);
+    assert(!director_push_door(who,door));
+    unsigned below=DIRECTOR_NONE;
+    const CampaignExit *exit;
+    for(unsigned i=0;(exit=campaign_exit(i));i++)if(exit->normal.y>.99f && director.exits[exit->id]){below=i;break;}
+    assert(below!=DIRECTOR_NONE);
+    exit=campaign_exit(below);
+    Point feet={2.22f,-2.49f,4.07f},next=campaign_transform(exit,(Point){2.44f,-2.85f,4.62f},false);
+    uint16_t at=room;float yaw,travel;
+    assert(campaign_npc_passage(&at,&feet,exit->room,next,false,.14f,&yaw,&travel) && at==exit->room);
+    director_close();campaign_close();
+}
+
 static void kitchen_window(void){
     open_stage("p1_l3-3",4);
     unsigned glass=prop_of("::alley::new mesh 00");
@@ -479,6 +510,7 @@ int main(void){
     lab_lasers();
     weapon_ledge();
     drawer_item();display_case();
+    fleeing_gognitti();
     kitchen_window();
     garage_post("p3_l4-3",3,1);
     garage_post("p3_l4-3",0,2);

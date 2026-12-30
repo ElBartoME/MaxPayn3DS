@@ -2564,9 +2564,12 @@ static bool step_off_deck(unsigned room,Point feet,const CampaignExit *exit,Poin
 
 // An enabled BSP exit does not imply an open physical door. The AI graph
 // can place its next node on the far side of a still-moving or closed panel.
+static int passage_door=-1;
+int campaign_passage_door(void){return passage_door;}
 bool campaign_npc_passage(uint16_t *id,Point *position,unsigned destination,Point target,
                           bool crouched,float stride,float *yaw,float *travel){
     unsigned room=*id;Point from=*position;
+    passage_door=-1;
     if(room>=world.h.rooms || destination>=world.h.rooms)return false;
     const StageRoom *r=world.rooms+room;
     // Cinematics follow authored navigation edges, including gaps in the
@@ -2608,20 +2611,26 @@ bool campaign_npc_passage(uint16_t *id,Point *position,unsigned destination,Poin
     }
     for(unsigned i=0;i<r->info.exits;i++){
         const Aperture *a=r->openings+i;
-        if(a->exit.room!=destination || !director.exits[a->exit.id])continue;
+        if(a->exit.room!=destination)continue;
         Point goal=campaign_from_room_neighbour(room,i,target),n=a->exit.normal,o=a->verts[0];
         Point start=from;start.y+=portal_body_height(n);
         Point delta={goal.x-from.x,goal.y-from.y,goal.z-from.z};
         float dot=n.x*delta.x+n.y*delta.y+n.z*delta.z;
         float distance=(o.x-start.x)*n.x+(o.y-start.y)*n.y+(o.z-start.z)*n.z;
         float t=fabsf(dot)>.00001f?distance/dot:0;
+        // Going down a stair, the last node above can already hold the chest
+        // below the opening in the floor. Going on down is then the crossing.
+        if(n.y>.99f && dot<0 && distance>0 && distance<1.f)t=0;
         if((fabsf(dot)<=.00001f && fabsf(distance)>.05f) || t<-.001f || t>1.001f)continue;
         Point at={start.x+delta.x*t,start.y+delta.y*t,start.z+delta.z*t};
         if(!inside_aperture(a,at))continue;
         Player body={.position=from,.crouched=crouched};
-        if(panel_path_blocker(room,&body,goal)>=0)continue;
+        int door=panel_path_blocker(room,&body,goal);
+        if(door>=0){passage_door=door;continue;}
         body.position=campaign_transform(&a->exit,from,false);
-        if(panel_path_blocker(destination,&body,target)>=0)continue;
+        door=panel_path_blocker(destination,&body,target);
+        if(door>=0){passage_door=door;continue;}
+        if(!director.exits[a->exit.id])continue;
         float length=hypotf(delta.x,delta.z),step=fminf(1,stride/fmaxf(length,.001f));
         Point next={from.x+delta.x*step,from.y+delta.y*step,from.z+delta.z*step};
         *yaw=atan2f(delta.x,delta.z);

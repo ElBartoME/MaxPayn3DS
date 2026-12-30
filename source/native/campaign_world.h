@@ -105,6 +105,8 @@ static inline bool campaign_projectile_supported(unsigned room,Point at,bool lar
 }
 bool campaign_ray_wall(unsigned room,Point start,Point direction,float limit,Hit *hit,int *prop);
 enum { CAMPAIGN_CROSS_BLOCKED=-2 };
+// The closed door that stopped the last campaign_npc_passage, or -1.
+int campaign_passage_door(void);
 bool campaign_npc_passage(uint16_t *room,Point *from,unsigned destination,Point target,
                           bool crouched,float stride,float *yaw,float *travel);
 typedef struct { int panel; Point slide; } CampaignContact;

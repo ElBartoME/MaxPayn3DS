@@ -26,7 +26,7 @@ static const Affine identity={{1,0,0,0,1,0,0,0,1,0,0,0}};
 static PropMotion motion[CAMPAIGN_PROPS];
 _Static_assert((unsigned)DIRECTOR_PROPS==(unsigned)CAMPAIGN_PROPS,"one pause timer per prop");
 typedef struct {char magic[4];uint32_t entities,events,clips,messages,strings,bytes;} ScriptHeader;
-typedef struct {uint16_t sensor,leaf;} PushDoor;
+typedef struct {uint16_t sensor,leaf,pusher;} PushDoor;
 typedef struct {
     ScriptHeader h;
     EntityDef *def;
@@ -42,7 +42,7 @@ typedef struct {
     PushDoor *doors;unsigned door_count;
     uint32_t mesh_contacts[CAMPAIGN_PROPS/32];
     uint8_t *contacts;
-    bool *capsule_contacts,*npc_order_contacts;
+    bool *capsule_contacts,*npc_order_contacts,*npc_door_contacts;
     unsigned nonreactive;
     unsigned character_count,trigger_count,use_count;
     uint16_t activator,activator_name,pose_key[16];
@@ -164,7 +164,7 @@ void director_close(void) {
     free(prog.text_slots);free(prog.by_name);free(director.state);free(director.requires_combat_target);
     free_combatants();
     free(prog.doors);free(prog.characters);free(prog.contact_triggers);free(prog.contacts);free(prog.use_triggers);free(prog.pose_started);free(prog.pose_held);
-    free(prog.trajectory_triggers);free(prog.capsule_contacts);free(prog.npc_order_contacts);
+    free(prog.trajectory_triggers);free(prog.capsule_contacts);free(prog.npc_order_contacts);free(prog.npc_door_contacts);
     free(prog.transform);free(prog.tracks);free(prog.frames);
     director=(Director){0};prog=(Program){0};
 }
@@ -502,7 +502,8 @@ bool director_open(const char *stage,DirectorAction action,FILE *journal) {
     prog.doors=calloc(prog.trigger_count+1,sizeof(*prog.doors));
     prog.npc_order_contacts=calloc(h->entities,sizeof(*prog.npc_order_contacts));
     prog.capsule_contacts=calloc(h->entities,sizeof(*prog.capsule_contacts));
-    if(!prog.doors || !prog.use_triggers || !prog.characters || !prog.contact_triggers || !prog.contacts || !prog.capsule_contacts || !prog.npc_order_contacts) goto fail;
+    prog.npc_door_contacts=calloc(h->entities,sizeof(*prog.npc_door_contacts));
+    if(!prog.doors || !prog.use_triggers || !prog.characters || !prog.contact_triggers || !prog.contacts || !prog.capsule_contacts || !prog.npc_order_contacts || !prog.npc_door_contacts) goto fail;
     for(unsigned i=0;i<h->strings;i++){
         if(prog.by_name[i]!=DIRECTOR_NONE)continue;
         char *name=prog.strings+prog.offsets[i],*ext=strrchr(name,'.');
@@ -531,7 +532,8 @@ bool director_open(const char *stage,DirectorAction action,FILE *journal) {
         if(prog.def[i].trigger==3 || prop_event(prog.def+i,contact_key)) {
             if(small && d->trigger==3){
                 unsigned leaf=push_leaf(prog.def+i);
-                if(leaf!=DIRECTOR_NONE)prog.doors[prog.door_count++]=(PushDoor){i,leaf};
+                prog.npc_door_contacts[i]=leaf!=DIRECTOR_NONE;
+                if(leaf!=DIRECTOR_NONE)prog.doors[prog.door_count++]=(PushDoor){i,leaf,0};
             }
             // Only filter NPC contacts. Keep the mesh registered for Max.
             if(!closes_return_path(i))prog.contact_triggers[t++]=i;
@@ -1381,7 +1383,38 @@ bool director_player_move(Player *p,unsigned room,bool use,int panel) {
     director.can_use=director.controls && !player->dead && player->room==room && faced_switch(updated,room,player->yaw)!=DIRECTOR_NONE;
     return true;
 }
+// A character walks on against a closed door in the original and so touches its
+// sensor. Here he waits at the border of the room, up to a step before it, so
+// that he never walks through the door. Open it as if he had taken that step.
+bool director_push_door(unsigned actor,unsigned leaf_prop){
+    const EntityState *npc=director.state+actor;
+    PushDoor *door=NULL;float best=1.f;
+    for(unsigned i=0;i<prog.door_count;i++){
+        PushDoor *d=prog.doors+i;
+        const EntityState *sensor=director.state+d->sensor;
+        if(prog.def[d->leaf].prop!=leaf_prop || !sensor->enabled || director.state[d->leaf].clip!=DIRECTOR_NONE)continue;
+        Point p=npc->position,q;p.y+=.9f;
+        if(sensor->room!=npc->room && !(contact_frame && contact_frame(npc->room,sensor->room,p,&p)))continue;
+        director_pose(d->sensor,&q,NULL,NULL);
+        float gap=hypotf(p.x-q.x,p.z-q.z)-director.def[d->sensor].radius-.31f;
+        if(gap<best && fabsf(p.y-q.y)<=.9f+director.def[d->sensor].radius){best=gap;door=d;}
+    }
+    // One push for each approach, also where the door cannot open.
+    if(!door || door->pusher==actor)return false;
+    door->pusher=actor;
+    unsigned previous=prog.activator;prog.activator=actor;
+    director_event(door->sensor,EV_ENTITY,"t_activate");
+    prog.activator=previous;return true;
+}
 void director_character_contacts(void) {
+    for(unsigned i=0;i<prog.door_count;i++){
+        PushDoor *d=prog.doors+i;
+        if(!d->pusher)continue;
+        const EntityState *npc=director.state+d->pusher,*sensor=director.state+d->sensor;
+        Point p=npc->position,q;p.y+=.9f;director_pose(d->sensor,&q,NULL,NULL);
+        bool near=sensor->room==npc->room || (contact_frame && contact_frame(npc->room,sensor->room,p,&p));
+        if(!near || hypotf(p.x-q.x,p.z-q.z)>2.5f)d->pusher=0;
+    }
     for(unsigned t=0;t<prog.trigger_count;t++) {
         unsigned id=prog.contact_triggers[t];
         EntityState *trigger=director.state+id;
@@ -1412,9 +1445,10 @@ void director_character_contacts(void) {
             } else if(inside && prop!=DIRECTOR_NONE) inside=campaign_bounds_character(prop,p,1.65f);
             // Stunt doubles are placed for the original's contact with the whole
             // body. On the elevated train the ramp that throws them across to
-            // the roof waits for a sensor their chest alone passes by.
+            // the roof waits for a sensor their chest alone passes by. Doors
+            // that only open for a character have theirs on the floor, too.
             else if(inside) inside=trigger_contact(p,q,director.def[id].radius) ||
-                (!director.controls && trigger_capsule(p,1.8f,.31f,q,director.def[id].radius));
+                ((!director.controls || prog.npc_door_contacts[id]) && trigger_capsule(p,1.8f,.31f,q,director.def[id].radius));
             if(inside && !(*byte&mask)) {
                 *byte|=mask;prog.activator=actor;
                 director_event(id,EV_ENTITY,prop==DIRECTOR_NONE?"t_activate":"do_charactercollides");

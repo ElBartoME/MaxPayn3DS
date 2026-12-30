@@ -116,6 +116,8 @@ bool director_player_move(Player *p,unsigned room,bool use,int panel);
 // True only when the activation event ran and may have changed the actor.
 bool director_activate_character(unsigned entity);
 void director_character_contacts(void);
+// A character is held up by this closed door. Opens it if he may.
+bool director_push_door(unsigned actor,unsigned leaf_prop);
 void director_pierce_prop(unsigned prop,unsigned owner,float damage);
 void director_trajectory(Point start,Point end,unsigned room,unsigned owner,bool continuing);
 // Sensors that react to gunfire also react to every explosion.

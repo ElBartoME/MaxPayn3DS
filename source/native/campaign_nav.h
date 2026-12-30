@@ -11,6 +11,8 @@ void campaign_nav_close(void);
 typedef bool (*NavPassage)(uint16_t *room,Point *from,unsigned destination,Point target,
                            bool crouched,float stride,float *yaw,float *travel);
 void campaign_nav_guard(NavPassage guard);
+// The guard refused the passage in the last campaign_nav_step.
+bool campaign_nav_held(void);
 void campaign_nav_reset(NavAgent *agent);
 void campaign_nav_event(NavAgent *agent,const char *op);
 bool campaign_nav_recover_below_room(Point *feet,unsigned room);

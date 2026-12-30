@@ -31,6 +31,7 @@
 - Turn characters at the speed the original gives them when they set off in another direction or aim at a marker, instead of at once. In Part I, Chapter 7 Vinnie snapped round as he shot at Max and again as he ran.
 - Let Max groan with his own voice when he is hit. The game has these recordings but plays the mobsters' for him. They are in `max_hits.bank` in the `campaign` folder; without that file nothing changes.
 - Keep characters that a script has made nonreactive from noticing Max, as in the original. Gognitti started the cutscenes from the end of the level as soon as Max reached the helicopter.
+- Let characters open a closed door that they reach at the border of a room, and go on down stairs behind it. Gognitti stood outside the door after the helicopter.
 
 ## 0.4.7 — 2026-12-28
 

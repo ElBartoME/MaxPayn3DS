@@ -12,6 +12,8 @@ static uint16_t *edges,*queue,*parent;
 static unsigned count;
 static int exit_owner[DIRECTOR_EXITS];
 static NavPassage passage_guard;
+static bool held_at_passage;
+bool campaign_nav_held(void){return held_at_passage;}
 void campaign_nav_guard(NavPassage guard){passage_guard=guard;}
 void campaign_nav_reset(NavAgent *agent){*agent=(NavAgent){.next=-1};}
 void campaign_nav_event(NavAgent *agent,const char *op){
@@ -158,7 +160,7 @@ bool campaign_nav_drop_target(const NavAgent *agent,unsigned room,Point *target)
     return true;
 }
 bool campaign_nav_step(NavAgent *agent,Point *from,uint16_t *room,Point target,unsigned target_room,float dt,float stride,unsigned visible,float *yaw,bool crouched) {
-    agent->portal_travel=0;
+    agent->portal_travel=0;held_at_passage=false;
     if(!director.controls)agent->clearance_step=0;
     if(!count)return false;
     bool following=agent->following && agent->goal_room==target_room && agent->next>=0;
@@ -188,6 +190,7 @@ bool campaign_nav_step(NavAgent *agent,Point *from,uint16_t *room,Point target,u
             if(!connected(*room,n.room)){agent->following=false;return false;}
             if(passage_guard){
                 if(passage_guard(room,from,n.room,target,crouched,stride,yaw,&agent->portal_travel))return true;
+                held_at_passage=true;
                 agent->following=false;return false;
             }
             *room=n.room;*from=target;return true;
