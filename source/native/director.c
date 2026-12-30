@@ -42,7 +42,7 @@ typedef struct {
     PushDoor *doors;unsigned door_count;
     uint32_t mesh_contacts[CAMPAIGN_PROPS/32];
     uint8_t *contacts;
-    bool *scripted_wakeup,*capsule_contacts,*npc_order_contacts;
+    bool *capsule_contacts,*npc_order_contacts;
     unsigned nonreactive;
     unsigned character_count,trigger_count,use_count;
     uint16_t activator,activator_name,pose_key[16];
@@ -161,7 +161,7 @@ float director_prop_travel(void){
 void director_close(void) {
     pose_bank_close();camera_bank_close();
     free(prog.def);free(prog.events);free(prog.clips);free(prog.messages);free(prog.offsets);free(prog.strings);
-    free(prog.text_slots);free(prog.by_name);free(director.state);free(director.requires_combat_target);free(prog.scripted_wakeup);
+    free(prog.text_slots);free(prog.by_name);free(director.state);free(director.requires_combat_target);
     free_combatants();
     free(prog.doors);free(prog.characters);free(prog.contact_triggers);free(prog.contacts);free(prog.use_triggers);free(prog.pose_started);free(prog.pose_held);
     free(prog.trajectory_triggers);free(prog.capsule_contacts);free(prog.npc_order_contacts);
@@ -371,24 +371,6 @@ static bool needs_scripted_opponent(const EntityDef *d){
 }
 static bool find_scripted_combatants(void){
     prog.nonreactive=text_id("nonreactive");
-    unsigned machine=text_id("c_setstatemachine"),idle=text_id("idle"),watch=text_id("idleuntilenemyseen");
-    if(prog.nonreactive!=DIRECTOR_NONE && (idle!=DIRECTOR_NONE || watch!=DIRECTOR_NONE)){
-        prog.scripted_wakeup=calloc(director.count,sizeof(*prog.scripted_wakeup));
-        if(!prog.scripted_wakeup)return false;
-        for(unsigned owner=0;owner<director.count;owner++){
-            const EntityDef *d=prog.def+owner;
-            for(unsigned i=d->first_event;i<d->first_event+d->events;i++){
-                const Event *e=prog.events+i;
-                for(unsigned j=e->first;j<e->first+e->count;j++){
-                    const Message *m=prog.messages+j;
-                    if(m->op!=machine || !m->count || (m->args[0]!=idle && m->args[0]!=watch))continue;
-                    unsigned id=prog.by_name[m->target];
-                    if(id && id<director.count && id!=owner && (prog.def[id].flags&4))
-                        prog.scripted_wakeup[id]=true;
-                }
-            }
-        }
-    }
     unsigned op=text_id("c_settargetcharacter");
     if(op==DIRECTOR_NONE)return true;
     director.requires_combat_target=calloc(director.count,sizeof(bool));
@@ -574,12 +556,16 @@ static uint16_t lookup(uint16_t id) {
 }
 unsigned director_find(const char *name){return lookup(text_id(name));}
 static void dispatch(unsigned id,enum EventType type,uint16_t key);
+// OnActivate means that a character notices its opponent. The original never lets
+// a nonreactive one notice Max: another script changes its AI first. Gognitti is
+// nonreactive while he flees, and his OnActivate starts a later cutscene. The
+// rats still wake when a script gives them another opponent.
+static bool ignores_max(const EntityState *e){
+    return prog.nonreactive!=DIRECTOR_NONE && e->ai==prog.nonreactive && (!e->aim || e->aim>=director.count);
+}
 static bool activate_character(unsigned id,bool forced){
     EntityState *e=director.state+id;
-    // An outside script wakes this character by changing its AI. Sharing the
-    // player's room or seeing through a doorway must not run OnActivate early.
-    if(!forced && prog.scripted_wakeup && prog.scripted_wakeup[id] &&
-       e->ai==prog.nonreactive && e->aim>=director.count)return false;
+    if(!forced && ignores_max(e))return false;
     if(!e->activated && !e->dead && e->enabled && (director.def[id].flags&4) && !director_needs_target(id)){
         e->activated=true;dispatch(id,EV_ACTIVATE,0);return true;
     }
@@ -820,8 +806,7 @@ static void execute(const Message *m,unsigned owner) {
         else if(!strcmp(op,"c_setinfiniteammo")) st->infinite_ammo=truth(args[1]);
         else if(!strcmp(op,"c_setstatemachine")) {
             if(strncmp(arg,"delay",5) && strncmp(arg,"single",6)){
-                if(target!=owner && prog.scripted_wakeup && prog.scripted_wakeup[target] &&
-                   st->ai==prog.nonreactive && st->aim>=director.count && arg0!=prog.nonreactive)st->activated=false;
+                if(target!=owner && ignores_max(st) && arg0!=prog.nonreactive)st->activated=false;
                 st->ai=arg0;st->hostile=strstr(arg,"combat") || strstr(arg,"shoot");
             }
         }

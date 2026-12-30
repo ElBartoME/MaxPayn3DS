@@ -97,11 +97,27 @@ static bool verify_particle_bindings(void){
     if(count)fprintf(stderr,"Restored %u authored particle bone bindings.\n",count);
     return true;
 }
+// Fleeing over the roofs, Gognitti must not notice Max: that starts the cutscene
+// of the basketball court from wherever they meet.
+static bool verify_fleeing_gognitti(void){
+    unsigned gognitti=director_find("::startroom::gognitti"),dummy=director_find("::startroom::gognitti_dummy");
+    if(gognitti>=director.count || dummy>=director.count)return true;
+    director_start();
+    unsigned camera=director.camera;
+    director.state[dummy].state=text_id("2");
+    director.state[gognitti].activated=false;director.state[gognitti].aim=0;
+    if(director.state[gognitti].ai!=prog.nonreactive || director_activate_character(gognitti) || director.camera!=camera)return false;
+    // The Xbox version keeps the basketball court in another part of the level.
+    unsigned court=director_find("::basketballcourt03::camera1");
+    if(court>=director.count)return true;
+    director.state[gognitti].ai=text_id("standandshootstatic");
+    return director_activate_character(gognitti) && director.camera==court;
+}
 static bool verify_window_activation(const char *stage){
     if(strcmp(stage,"p1_l3b-4"))return true;
     director_start();
     unsigned vinnie=director_find("::1::gognitti"),camera=director_find("::1::camera3");
-    if(vinnie>=director.count || camera>=director.count || !prog.scripted_wakeup || !prog.scripted_wakeup[vinnie])return false;
+    if(vinnie>=director.count || camera>=director.count)return false;
     director_activate_character(vinnie);
     if(director.state[vinnie].activated)return false;
     // A legacy checkpoint can already have consumed OnActivate before the
@@ -233,7 +249,7 @@ int main(int argc,char **argv){
         return 6;
     }
     if(!verify_particle_bindings())return 7;
-    if(!verify_window_activation(argv[1]))return 8;
+    if(!verify_window_activation(argv[1]) || !verify_fleeing_gognitti())return 8;
     if(!verify_bridge_water_triggers(argv[1]))return 9;
     if(!verify_use_target(argv[1])){fprintf(stderr,"Wrong use target in %s\n",argv[1]);return 11;}
     bool hit_test=!strcmp(argv[1],"p3_l3-3") || !strcmp(argv[1],"p3_l5b-1") ||
