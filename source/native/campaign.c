@@ -2097,7 +2097,9 @@ static void simulate_actors(Player *p,float dt) {
                 !strcmp(director_text(director.def[victim].model),"invisible")?director.by_actor[victim]:NULL;
             aim_at.y+=marker?(marker->bottom+marker->top)*.5f:
                 styles[victim].rat?.13f:(victim?actors[victim].body.crouched:p->crouched)?.91f:1.35f;
+            director.ordered_aim=scripted_pair;
             bool visible=combat_sight(st->room,eye,target->room,aim_at,melee?1.65f:(rules?rules->visual_radius:20.f),false,&forward);
+            director.ordered_aim=false;
             // Only directed scenes may keep facing an obscured actor. Normal
             // combat must not follow Max's exact position behind a wall.
             bool directed=st->room==target->room && (!director.controls || (victim && st->aim==victim));

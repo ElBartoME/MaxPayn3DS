@@ -14,25 +14,29 @@ from xbox_disc import archive_root
 def graph(data):
     f=BytesIO(data);a=[]
     while f.tell()<len(data):a.append(parseType(f))
-    nodes={};pending=[]
+    nodes={};pending=[];falls={}
     for i in range(2,len(a)-12):
         v=a[i]
         if not isinstance(v,list) or len(v)!=3 or not isinstance(v[0],float):continue
         if v[0]==0 and v[2]==0 and v[1]<-5 and all(isinstance(a[i-j],float) for j in (1,2,3,4)):
             room=a[i-5]
             if not isinstance(room,int):raise ValueError('Room identifier')
-            for id,pos,edges in pending:
+            for id,pos,edges,own in pending:
                 if id in nodes:raise ValueError('Duplicate AI node')
-                nodes[id]=(room,pos,edges)
+                nodes[id]=(room,pos,edges,own)
             pending=[];continue
         if not all(type(a[k])==int for k in (i-2,i-1,i+1,i+3,i+5,i+7,i+10,i+11)):continue
         if not all(type(a[k])==float for k in (i+2,i+4,i+6,i+8,i+9)):continue
         n=a[i+11]; extra=a[i+12:i+12+n]
         if not 0<=n<256 or not all(type(j)==int for j in extra):raise ValueError('Malformed movement edge')
         links=list(dict.fromkeys([v for v in (*a[i+1:i+9:2],*extra) if v]))
-        pending.append((a[i-2],tuple(v),links))
+        falls[a[i-2]]={a[k] for k in range(i+1,i+9,2) if a[k+1]==0}
+        pending.append((a[i-2],tuple(v),links,set(a[i+1:i+9:2])))
     if pending: raise ValueError('Missing room metadata')
-    return nodes
+    # A link without any width is a drop. The node below lists it as well, among
+    # all its neighbours, but nobody can go back up.
+    return {id:(room,pos,[j for j in edges if j in own or id not in falls.get(j,())])
+            for id,(room,pos,edges,own) in nodes.items()}
 
 
 def pack(disc,out,only=None):

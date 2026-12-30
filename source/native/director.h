@@ -48,7 +48,7 @@ typedef struct {
     bool exits[DIRECTOR_EXITS],ai_exits[DIRECTOR_EXITS],view_exits[DIRECTOR_EXITS],controls,player_slow,collision_dirty,novel,finished,autosave,widescreen,failed,reload;
     // Set while someone follows an ordered walk. GM_EnableExit only decides
     // what is drawn and where Max can go. The cast's routes never ask it.
-    bool ordered_walk;
+    bool ordered_walk,ordered_aim; // The latter while someone looks for the target a script gave him.
     uint16_t notes[DIRECTOR_NOTES],note_count,next_level,objective,camera;
     CameraPath path;
     float camera_time; // game seconds an attached camera still has while the player keeps control

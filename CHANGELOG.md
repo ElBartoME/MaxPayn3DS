@@ -35,6 +35,9 @@
 - Let characters walk on where a stair passes from one room to the next, over steps that belong to the room below, and around a post in a doorway. Enemies stopped at the top of the stairs in Part 1, Chapter 7.
 - Let somebody who falls on a stair between two rooms land on its steps, and load a save made while anyone was falling. It ended with "Could not load level".
 - Let scripted walks pass openings that a script switched off for the view, as in the original. Gognitti missed the lift in Part 1, Chapter 7.
+- Characters no longer walk straight up walls. The converter had made every ledge one can drop from into one that can be climbed as well. In Part I, chapter 7 Vinnie fell into the pit on his way to the elevator, depending on the frame rate.
+- Characters shoot at the target a script gives them through openings that are only closed for the view. Vinnie fires at Max from the elevator.
+- Vinnie Gognitti wears his sunglasses. The converter adds what a skin always wears.
 
 ## 0.4.7 — 2026-12-28
 

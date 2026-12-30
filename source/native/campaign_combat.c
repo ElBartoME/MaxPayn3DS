@@ -381,7 +381,7 @@ static bool clear_segment(unsigned room,Point start,Point dir,float distance,int
 static bool sight_clear_to_prop(unsigned current,Point start,Point dir,float distance,const CampaignExit *exit,int target_prop,bool blast){
     if(!exit)return clear_segment(current,start,dir,distance,target_prop,blast);
     float boundary=distance;CampaignExit crossing;
-    if(!campaign_ray_exit(current,start,dir,&boundary,director.exits,&crossing) || crossing.id!=exit->id ||
+    if(!campaign_ray_exit(current,start,dir,&boundary,director.ordered_aim?NULL:director.exits,&crossing) || crossing.id!=exit->id ||
        !clear_segment(current,start,dir,boundary,-1,blast))return false;
     Point remote=campaign_transform(exit,along(start,dir,boundary),false);
     return clear_segment(exit->room,remote,campaign_transform(exit,dir,true),distance-boundary,target_prop,blast);
@@ -403,7 +403,7 @@ bool combat_sight(unsigned room,Point eye,unsigned target_room,Point target,floa
     for(unsigned i=0;;i++){
         const CampaignExit *exit=campaign_room_exit(from,i);
         if(!exit)break;
-        if(exit->room!=(eye_here?target_room:room) || !director.exits[exit->id] || (activation && !director.ai_exits[exit->id]))continue;
+        if(exit->room!=(eye_here?target_room:room) || !(director.exits[exit->id] || director.ordered_aim) || (activation && !director.ai_exits[exit->id]))continue;
         Point near=eye_here?eye:target,far=eye_here?target:eye;
         Point other=campaign_from_room_neighbour(from,i,far);
         Point ray;float distance;

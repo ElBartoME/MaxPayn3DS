@@ -29,7 +29,33 @@ static bool passage(uint16_t *room,Point *from,unsigned destination,Point target
     if(from->x>=.25f)*room=destination;
     return true;
 }
+// The network lists a ledge among the neighbours of the floor below it, so that
+// one can drop. A walk goes around, unless there is no other way out.
+static void ledges(void){
+    static Node net[4]={{.pos={0,1,0},.count=2,.first=0},{.pos={.5f,5,0},.count=2,.first=2},
+                        {.pos={1,1,0},.count=2,.first=4},{.pos={0,2,1},.count=2,.first=6}};
+    static uint16_t links[8]={1,3,0,2,1,3,0,2},line[4],from[4];
+    nodes=net;edges=links;queue=line;parent=from;count=4;
+    bool walls=false;
+    assert(route(0,2,false,0,NULL)==1);
+    assert(route(0,2,false,0,&walls)==3 && walls);
+    walls=false;assert(route(1,2,false,0,&walls)==2 && !walls);
+    walls=false;assert(route(0,1,false,0,&walls)==-1 && walls);
+    // Cut the way around: he still has to leave the pit.
+    net[0].count=1;
+    NavAgent a={.next=-1};Point feet={0,0,0};uint16_t room=0;float yaw=0;
+    director.controls=true;
+    assert(campaign_nav_step(&a,&feet,&room,(Point){1,0,0},0,1.f/60,.05f,9,&yaw,false) && a.next==1);
+    net[0].count=2;campaign_nav_reset(&a);feet=(Point){0,0,0};
+    for(unsigned i=0;i<400 && hypotf(feet.x-1,feet.z)>.13f;i++){
+        campaign_nav_step(&a,&feet,&room,(Point){1,0,0},0,1.f/60,.05f,9,&yaw,false);
+        assert(feet.y<1.01f);
+    }
+    assert(hypotf(feet.x-1,feet.z)<=.13f);
+    nodes=NULL;edges=queue=parent=NULL;count=0;memset(&director,0,sizeof director);
+}
 int main(void){
+    ledges();
     // A close cinematic mark can be approached immediately. A wall, change
     // of floor or distant mark must leave the actor on the authored route.
     Point feet={0,0,0};

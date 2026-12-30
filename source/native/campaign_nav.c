@@ -79,7 +79,11 @@ static bool connected(unsigned a,unsigned b) {
     }
     return false;
 }
-static int route(int start,int goal,bool allow_closed,unsigned avoid) {
+// The network also lists the places from which one can fall onto a node. Nobody
+// gets back up there: real steps between two nodes stay below this height.
+#define CLIMB 1.1f
+static int route(int start,int goal,bool allow_closed,unsigned avoid,bool *walls) {
+    bool climb=!walls || *walls;if(walls)*walls=false;
     if(start<0 || goal<0 || start==goal)return -1;
     memset(parent,0xff,count*2);queue[0]=start;parent[start]=start;
     unsigned head=0,tail=1;
@@ -88,6 +92,7 @@ static int route(int start,int goal,bool allow_closed,unsigned avoid) {
         for(unsigned k=0;k<n.count;k++) {
             unsigned j=edges[n.first+k];
             if(parent[j]!=UINT16_MAX || (j+1==avoid && n.room!=nodes[j].room) || (!allow_closed && n.room!=nodes[j].room && !connected(n.room,nodes[j].room)))continue;
+            if(!climb && n.room==nodes[j].room && nodes[j].pos.y-n.pos.y>CLIMB){*walls=true;continue;}
             parent[j]=i;queue[tail++]=j;
         }
     }
@@ -186,9 +191,12 @@ bool campaign_nav_step(NavAgent *agent,Point *from,uint16_t *room,Point target,u
     if(!following){
         agent->clearance_step=0;
         int start=reached>=0?reached:closest(*from,*room),goal=closest(target,target_room);
-        int next=route(start,goal,false,agent->avoid);
-        if(next<0 && agent->avoid){agent->avoid=0;next=route(start,goal,false,0);}
-        if(next<0)next=route(start,goal,true,0);
+        bool walls=false;
+        int next=route(start,goal,false,agent->avoid,&walls);
+        if(next<0 && agent->avoid){agent->avoid=0;walls=false;next=route(start,goal,false,0,&walls);}
+        // Someone who fell into a pit without stairs still has to get out.
+        if(next<0 && walls)next=route(start,goal,false,0,NULL);
+        if(next<0)next=route(start,goal,true,0,NULL);
         if(next>=0 && nodes[next].room!=*room && hypotf(nodes[start].pos.x-from->x,nodes[start].pos.z-from->z)>.5f)next=start;
         agent->next=next;agent->goal_room=target_room;agent->following=next>=0;agent->remaining=.35f;
     }
