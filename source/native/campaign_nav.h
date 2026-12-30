@@ -5,12 +5,17 @@ typedef struct {
     int next;float remaining,portal_travel;
     bool riding,carried,following,released,direct_leg;uint16_t goal_room;
     Point platform_velocity,clearance[2];uint8_t clearance_step;
+    uint16_t avoid; // One past the node whose doorway let nobody through.
 } NavAgent;
 bool campaign_nav_open(const char *stage);
 void campaign_nav_close(void);
 typedef bool (*NavPassage)(uint16_t *room,Point *from,unsigned destination,Point target,
                            bool crouched,float stride,float *yaw,float *travel);
 void campaign_nav_guard(NavPassage guard);
+// Which door made the guard refuse, or -1, and whether a path may continue
+// where the floor belongs to another room.
+typedef bool (*NavOpening)(Point *from,Point target,float step,bool crouched);
+void campaign_nav_world(int (*door)(void),NavOpening opening);
 // The guard refused the passage in the last campaign_nav_step.
 bool campaign_nav_held(void);
 void campaign_nav_reset(NavAgent *agent);

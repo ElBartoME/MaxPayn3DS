@@ -2585,7 +2585,7 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
     visuals=calloc(director.count,sizeof(*visuals));actors=calloc(director.count,sizeof(*actors));paths=calloc(director.count,sizeof(*paths));
     platforms=calloc(director.count,sizeof(*platforms));
     if(!styles || !visuals || !actors || !paths || !platforms || !open_arsenals() || !campaign_nav_open(stage) || !combat_open() || !(again?particles_rewind():particles_open()) || !actor_campaign_moves() || !actor_rifle()) goto done;
-    campaign_nav_guard(campaign_npc_passage);
+    campaign_nav_guard(campaign_npc_passage);campaign_nav_world(campaign_passage_door,campaign_path_over_opening);
     ui_loading_progress(85);
     pose_bank_hold(false);
     if(!again){

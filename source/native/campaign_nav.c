@@ -12,15 +12,18 @@ static uint16_t *edges,*queue,*parent;
 static unsigned count;
 static int exit_owner[DIRECTOR_EXITS];
 static NavPassage passage_guard;
+static NavOpening opening_guard;
+static int (*passage_door)(void);
 static bool held_at_passage;
 bool campaign_nav_held(void){return held_at_passage;}
 void campaign_nav_guard(NavPassage guard){passage_guard=guard;}
+void campaign_nav_world(int (*door)(void),NavOpening opening){passage_door=door;opening_guard=opening;}
 void campaign_nav_reset(NavAgent *agent){*agent=(NavAgent){.next=-1};}
 void campaign_nav_event(NavAgent *agent,const char *op){
     if(!strcmp(op,"c_teleport") || !strcmp(op,"c_goto") || !strcmp(op,"c_gotoplayer") ||
        !strcmp(op,"c_gotoandshoot") || !strcmp(op,"c_patrol"))campaign_nav_reset(agent);
 }
-void campaign_nav_close(void) {passage_guard=NULL;free(nodes);free(edges);free(queue);free(parent);nodes=NULL;edges=queue=parent=NULL;count=0;}
+void campaign_nav_close(void) {passage_guard=NULL;passage_door=NULL;opening_guard=NULL;free(nodes);free(edges);free(queue);free(parent);nodes=NULL;edges=queue=parent=NULL;count=0;}
 bool campaign_nav_open(const char *stage) {
     char name[64];snprintf(name,sizeof name,"%s.nav",stage);
     FILE *f=campaign_file(name);if(!f)return false;
@@ -70,7 +73,7 @@ static bool connected(unsigned a,unsigned b) {
     }
     return false;
 }
-static int route(int start,int goal,bool allow_closed) {
+static int route(int start,int goal,bool allow_closed,unsigned avoid) {
     if(start<0 || goal<0 || start==goal)return -1;
     memset(parent,0xff,count*2);queue[0]=start;parent[start]=start;
     unsigned head=0,tail=1;
@@ -78,7 +81,7 @@ static int route(int start,int goal,bool allow_closed) {
         unsigned i=queue[head++];Node n=nodes[i];
         for(unsigned k=0;k<n.count;k++) {
             unsigned j=edges[n.first+k];
-            if(parent[j]!=UINT16_MAX || (!allow_closed && n.room!=nodes[j].room && !connected(n.room,nodes[j].room)))continue;
+            if(parent[j]!=UINT16_MAX || (j+1==avoid && n.room!=nodes[j].room) || (!allow_closed && n.room!=nodes[j].room && !connected(n.room,nodes[j].room)))continue;
             parent[j]=i;queue[tail++]=j;
         }
     }
@@ -177,8 +180,9 @@ bool campaign_nav_step(NavAgent *agent,Point *from,uint16_t *room,Point target,u
     if(!following){
         agent->clearance_step=0;
         int start=reached>=0?reached:closest(*from,*room),goal=closest(target,target_room);
-        int next=route(start,goal,false);
-        if(next<0)next=route(start,goal,true);
+        int next=route(start,goal,false,agent->avoid);
+        if(next<0 && agent->avoid){agent->avoid=0;next=route(start,goal,false,0);}
+        if(next<0)next=route(start,goal,true,0);
         if(next>=0 && nodes[next].room!=*room && hypotf(nodes[start].pos.x-from->x,nodes[start].pos.z-from->z)>.5f)next=start;
         agent->next=next;agent->goal_room=target_room;agent->following=next>=0;agent->remaining=.35f;
     }
@@ -189,8 +193,11 @@ bool campaign_nav_step(NavAgent *agent,Point *from,uint16_t *room,Point target,u
         if(n.room!=*room){
             if(!connected(*room,n.room)){agent->following=false;return false;}
             if(passage_guard){
-                if(passage_guard(room,from,n.room,target,crouched,stride,yaw,&agent->portal_travel))return true;
+                if(passage_guard(room,from,n.room,target,crouched,stride,yaw,&agent->portal_travel)){agent->avoid=0;return true;}
                 held_at_passage=true;
+                // The edge can graze a post. Try the one beside it next time,
+                // but wait for a door.
+                if(!passage_door || passage_door()<0)agent->avoid=next+1;
                 agent->following=false;return false;
             }
             *room=n.room;*from=target;return true;
@@ -206,7 +213,7 @@ bool campaign_nav_step(NavAgent *agent,Point *from,uint16_t *room,Point target,u
         if(hypotf(p.position.x-from->x,p.position.z-from->z)<.0001f)
             scene_move_npc_step(&p,dx*step,dz*step,target.y);
         float moved=hypotf(p.position.x-from->x,p.position.z-from->z);*from=p.position;
-        if(moved>.0001f){agent->remaining=.35f;return true;}
+        if(moved>.0001f || (opening_guard && opening_guard(from,target,step,crouched))){agent->remaining=.35f;return true;}
         agent->remaining-=dt;
         if(agent->remaining<=0){
             if(agent->clearance_step || next<0 || !corner_clearance(agent,*from,target,crouched))agent->following=false;

@@ -1442,7 +1442,12 @@ void director_character_contacts(void) {
                     p.y-=height*.5f;
                     inside=campaign_bounds_capsule(prop,p,height,model->radius);
                 } else inside=trigger_capsule(p,height,model->radius,q,director.def[id].radius);
-            } else if(inside && prop!=DIRECTOR_NONE) inside=campaign_bounds_character(prop,p,1.65f);
+            } else if(inside && prop!=DIRECTOR_NONE){
+                // A character halts up to a step before a panel, never at it.
+                // Give him that step, but not into anything that hurts.
+                p.y-=.9f;
+                inside=campaign_bounds_capsule(prop,p,1.65f,motion[prop].damaging || motion[prop].lethal?.22f:.34f);
+            }
             // Stunt doubles are placed for the original's contact with the whole
             // body. On the elevated train the ramp that throws them across to
             // the roof waits for a sensor their chest alone passes by. Doors

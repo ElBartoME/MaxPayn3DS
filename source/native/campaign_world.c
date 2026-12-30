@@ -2564,6 +2564,23 @@ static bool step_off_deck(unsigned room,Point feet,const CampaignExit *exit,Poin
 
 // An enabled BSP exit does not imply an open physical door. The AI graph
 // can place its next node on the far side of a still-moving or closed panel.
+// The steps below an opening in the floor belong to the room underneath. This
+// room has no floor there, but the authored path crosses it. Follow the path
+// unless a wall or panel of this room is in the way.
+bool campaign_path_over_opening(Point *from,Point target,float step,bool crouched){
+    Point next={from->x+(target.x-from->x)*step,from->y+(target.y-from->y)*step,from->z+(target.z-from->z)*step};
+    float dx=next.x-from->x,dz=next.z-from->z,length=hypotf(dx,dz);
+    if(length<.0001f)return false;
+    Hit hit;Point probe=next;probe.y+=.4f;
+    Point under=*from;under.y+=.4f;
+    if(scene_floor_trace(probe,1.f,&hit) && scene_floor_trace(under,1.f,&hit))return false;
+    const float height[]={.5f,crouched?.9f:1.4f};
+    for(unsigned i=0;i<2;i++){
+        Point eye=*from;eye.y+=height[i];
+        if(scene_trace(eye,(Point){dx/length,0,dz/length},length+.22f,&hit))return false;
+    }
+    *from=next;return true;
+}
 static int passage_door=-1;
 int campaign_passage_door(void){return passage_door;}
 bool campaign_npc_passage(uint16_t *id,Point *position,unsigned destination,Point target,
@@ -2618,12 +2635,17 @@ bool campaign_npc_passage(uint16_t *id,Point *position,unsigned destination,Poin
         float dot=n.x*delta.x+n.y*delta.y+n.z*delta.z;
         float distance=(o.x-start.x)*n.x+(o.y-start.y)*n.y+(o.z-start.z)*n.z;
         float t=fabsf(dot)>.00001f?distance/dot:0;
-        // Going down a stair, the last node above can already hold the chest
-        // below the opening in the floor. Going on down is then the crossing.
-        if(n.y>.99f && dot<0 && distance>0 && distance<1.f)t=0;
-        if((fabsf(dot)<=.00001f && fabsf(distance)>.05f) || t<-.001f || t>1.001f)continue;
+        bool level=false;
+        // On a stair, the nodes at both ends can hold the chest on the same side
+        // of the opening in the floor or ceiling. Cross at the nearer end then.
+        if(fabsf(n.y)>.5f && (fabsf(dot)<=.00001f || t<0 || t>1)){
+            bool here=fabsf(distance)<=fabsf(distance-dot);
+            if(fabsf(here?distance:distance-dot)<1.f){t=here?0:1;level=true;}
+        }
+        if((!level && fabsf(dot)<=.00001f && fabsf(distance)>.05f) || t<-.001f || t>1.001f)continue;
         Point at={start.x+delta.x*t,start.y+delta.y*t,start.z+delta.z*t};
-        if(!inside_aperture(a,at))continue;
+        if(!inside_aperture(a,at) &&
+           !(fabsf(n.y)>.5f && portal_near_floor_edge(a->verts,a->exit.points,at.x,at.z)))continue;
         Player body={.position=from,.crouched=crouched};
         int door=panel_path_blocker(room,&body,goal);
         if(door>=0){passage_door=door;continue;}

@@ -107,6 +107,7 @@ bool campaign_ray_wall(unsigned room,Point start,Point direction,float limit,Hit
 enum { CAMPAIGN_CROSS_BLOCKED=-2 };
 // The closed door that stopped the last campaign_npc_passage, or -1.
 int campaign_passage_door(void);
+bool campaign_path_over_opening(Point *from,Point target,float step,bool crouched);
 bool campaign_npc_passage(uint16_t *room,Point *from,unsigned destination,Point target,
                           bool crouched,float stride,float *yaw,float *travel);
 typedef struct { int panel; Point slide; } CampaignContact;

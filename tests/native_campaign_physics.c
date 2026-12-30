@@ -83,14 +83,44 @@ static void fleeing_gognitti(void){
     npc->position.x-=3;
     assert(director_push_door(who,door) && director.state[leaf].clip!=DIRECTOR_NONE);
     assert(!director_push_door(who,door));
-    unsigned below=DIRECTOR_NONE;
-    const CampaignExit *exit;
-    for(unsigned i=0;(exit=campaign_exit(i));i++)if(exit->normal.y>.99f && director.exits[exit->id]){below=i;break;}
-    assert(below!=DIRECTOR_NONE);
-    exit=campaign_exit(below);
-    Point feet={2.22f,-2.49f,4.07f},next=campaign_transform(exit,(Point){2.44f,-2.85f,4.62f},false);
-    uint16_t at=room;float yaw,travel;
-    assert(campaign_npc_passage(&at,&feet,exit->room,next,false,.14f,&yaw,&travel) && at==exit->room);
+    // It is no way over a real floor.
+    Point feet={3.f,-1.5f,-3.f};
+    assert(!campaign_path_over_opening(&feet,(Point){2.f,-1.5f,-3.f},.1f,false));
+    director_close();campaign_close();
+}
+
+// A stair can pass through an opening in the floor between two of its nodes, or
+// lie with both on the same side of it. Its steps belong to the room below.
+static Point opening_middle(unsigned room,unsigned slot){
+    // Look for the opening from above on a coarse grid.
+    const CampaignExit *want=campaign_exit(slot);CampaignExit exit;
+    for(float x=-20;x<20;x+=.5f)for(float z=-20;z<20;z+=.5f){
+        float limit=40;
+        if(campaign_ray_exit(room,(Point){x,20,z},(Point){0,-1,0},&limit,NULL,&exit) && exit.id==want->id)
+            return (Point){x+.01f,20-limit,z+.01f};
+    }
+    return (Point){0,1000,0};
+}
+static void stair_between_rooms(void){
+    open_stage("p1_l4-2",2);
+    unsigned found=0;
+    for(unsigned room=0;room<40;room++){
+        if(!campaign_enter(room))break;
+        for(unsigned i=0;campaign_exit(i);i++){
+            const CampaignExit *exit=campaign_exit(i);
+            if(exit->normal.y<.99f)continue;
+            Point middle=opening_middle(room,i);
+            director.exits[exit->id]=true;
+            // Chest just below the opening, going on down or up again.
+            for(int way=-1;way<=1;way+=2){
+                Point feet=middle,next=middle;uint16_t at=room;float yaw,travel;
+                feet.y-=.99f;next.y=feet.y+way*.05f;next.x+=.1f;
+                next=campaign_transform(exit,next,false);
+                found+=campaign_npc_passage(&at,&feet,exit->room,next,false,.14f,&yaw,&travel) && at==exit->room;
+            }
+        }
+    }
+    assert(found>=2);
     director_close();campaign_close();
 }
 
@@ -511,6 +541,7 @@ int main(void){
     weapon_ledge();
     drawer_item();display_case();
     fleeing_gognitti();
+    stair_between_rooms();
     kitchen_window();
     garage_post("p3_l4-3",3,1);
     garage_post("p3_l4-3",0,2);
