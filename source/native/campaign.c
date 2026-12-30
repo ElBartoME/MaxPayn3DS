@@ -1799,6 +1799,43 @@ static void move_corpse(unsigned id,Player *body,float dt,float start,float adva
     if(cross_actor(id,e->position,&body->position))body->yaw=e->yaw;
     e->position=body->position;
 }
+// Living people are solid for Max, as in the original. Rats, bodies and the
+// invisible helpers are not. A follower in a doorway must not lock him in, so
+// whoever he keeps leaning on lets him pass until they are apart again.
+static struct {uint16_t person,passing;float pushed;} crowd={DIRECTOR_NONE,DIRECTOR_NONE,0};
+static void people_block(const Player *p,float *dx,float *dz,float dt){
+    const float reach=.62f; // Two of the original's capsules for its cast, .31 m each.
+    float wish=hypotf(*dx,*dz);unsigned touched=DIRECTOR_NONE;
+    if(wish<=0)return;
+    float x=*dx,z=*dz;
+    // Twice: sliding off one person can lead into the next.
+    for(unsigned pass=0;pass<2;pass++)for(unsigned i=1;i<director.count;i++){
+        const EntityState *e=director.state+i;
+        if(!(director.def[i].flags&4) || !e->enabled || e->dead || e->room!=campaign_room_id() || styles[i].rat)continue;
+        const Combatant *body=director.by_actor?director.by_actor[i]:NULL;
+        if(body && body->top<1.2f)continue;
+        float ax=p->position.x-e->position.x,az=p->position.z-e->position.z,apart=hypotf(ax,az);
+        if(fabsf(p->position.y-e->position.y)>1.6f){if(crowd.passing==i)crowd.passing=DIRECTOR_NONE;continue;}
+        if(crowd.passing==i){
+            if(apart<reach+.05f)continue;
+            crowd.passing=DIRECTOR_NONE;
+        }
+        if(apart<.001f || hypotf(ax+x,az+z)>=reach)continue;
+        ax/=apart;az/=apart;
+        float into=x*ax+z*az;
+        if(into>=0)continue; // Already inside someone: any way out is open.
+        float room=fminf(0,reach-apart);
+        if(into>=room)continue;
+        x-=(into-room)*ax;z-=(into-room)*az;touched=i;
+    }
+    bool stuck=touched!=DIRECTOR_NONE && x**dx+z**dz<.25f*wish*wish;
+    if(!stuck || crowd.person!=touched)crowd.pushed=0;
+    crowd.person=stuck?touched:DIRECTOR_NONE;
+    if(stuck && (crowd.pushed+=dt)>(director.state[touched].hostile?1.5f:.5f)){
+        crowd.passing=touched;crowd.pushed=0;
+    }
+    *dx=x;*dz=z;
+}
 static bool person_in_reach(const EntityState *from,Point to,float distance){
     if(from->room!=campaign_room_id() || distance<.01f)return from->room==campaign_room_id();
     Point eye=from->position;eye.y+=1.3f;to.y+=1.3f;
@@ -3003,6 +3040,11 @@ static bool run_map(const char *stage,UiChoice *next,char following[64],const Sa
                 if(pose_has_event(clip,"c_jump")){pending_jump=clip;takeoff=false;}
             }
             Jump before_step=jump;
+            if(dt>0){
+                float step_x=velocity.x*dt,step_z=velocity.z*dt;
+                people_block(&p,&step_x,&step_z,dt);
+                velocity=(HorizontalVelocity){step_x/dt,step_z/dt};
+            }
             scene_move_gravity(&p,&jump,velocity.x*dt,velocity.z*dt,dt,takeoff,game_gravity(),7.5f);
             CampaignContact touch;
             int crossing=campaign_crossing(&p,feet,(Point){velocity.x*dt,0,velocity.z*dt},director.exits,&touch);
