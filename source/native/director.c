@@ -37,6 +37,7 @@ typedef struct {
     char *strings;
     uint16_t *by_name,*text_slots;unsigned text_capacity;
     uint16_t *characters,*contact_triggers,*use_triggers,*pose_started;
+    bool *pose_held;
     uint16_t *trajectory_triggers;unsigned trajectory_count;
     PushDoor *doors;unsigned door_count;
     uint32_t mesh_contacts[CAMPAIGN_PROPS/32];
@@ -162,7 +163,7 @@ void director_close(void) {
     free(prog.def);free(prog.events);free(prog.clips);free(prog.messages);free(prog.offsets);free(prog.strings);
     free(prog.text_slots);free(prog.by_name);free(director.state);free(director.requires_combat_target);free(prog.scripted_wakeup);
     free_combatants();
-    free(prog.doors);free(prog.characters);free(prog.contact_triggers);free(prog.contacts);free(prog.use_triggers);free(prog.pose_started);
+    free(prog.doors);free(prog.characters);free(prog.contact_triggers);free(prog.contacts);free(prog.use_triggers);free(prog.pose_started);free(prog.pose_held);
     free(prog.trajectory_triggers);free(prog.capsule_contacts);free(prog.npc_order_contacts);
     free(prog.transform);free(prog.tracks);free(prog.frames);
     director=(Director){0};prog=(Program){0};
@@ -462,7 +463,8 @@ bool director_open(const char *stage,DirectorAction action,FILE *journal) {
     }
     director.state=calloc(h->entities,sizeof(EntityState));prog.by_name=malloc(h->strings*2);
     prog.pose_started=calloc(h->entities,sizeof(*prog.pose_started));
-    if(!director.state || !prog.by_name || !prog.pose_started) goto fail;
+    prog.pose_held=calloc(h->entities,sizeof(*prog.pose_held));
+    if(!director.state || !prog.by_name || !prog.pose_started || !prog.pose_held) goto fail;
     memset(prog.by_name,0xff,h->strings*2);
     prog.text_capacity=1;while(prog.text_capacity<2*h->strings)prog.text_capacity*=2;
     prog.text_slots=malloc(prog.text_capacity*sizeof(*prog.text_slots));if(!prog.text_slots)goto fail;
@@ -671,6 +673,13 @@ void director_restore_poses(void){
 }
 bool director_pose_started(unsigned id){
     return id<director.count && director.state[id].custom_pose && prog.pose_started[id]==director.state[id].custom_pose;
+}
+void director_hold_pose(unsigned id,bool hold){
+    if(id>=director.count)return;
+    EntityState *s=director.state+id;
+    hold=hold && s->idle && !s->dead;
+    prog.pose_held[id]=hold;
+    if(hold){s->pose_seconds=0;prog.pose_started[id]=0;}
 }
 void director_resume_pose(unsigned id,bool started){
     if(id<director.count)prog.pose_started[id]=started?director.state[id].custom_pose:0;
@@ -1184,7 +1193,7 @@ void director_tick(float dt) {
         release_opening_timer(prog.opening_timer);
     for(unsigned i=0;i<director.count;i++) {
         EntityState *s=director.state+i;
-        if(s->custom_pose)pose_tick(i,dt);
+        if(s->custom_pose && !(prog.pose_held[i] && s->idle && !s->dead))pose_tick(i,dt);
         if(s->active_seconds>0) s->active_seconds=fmaxf(0,s->active_seconds-dt);
         if(s->pose_clip==DIRECTOR_NONE) continue;
         const AnimationClip *clip=prog.clips+s->pose_clip;

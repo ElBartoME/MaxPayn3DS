@@ -125,6 +125,8 @@ void director_bullet(Point start,Point impact,unsigned room,int prop,float damag
 void director_repair_fire_checkpoint(void);
 void director_restore_poses(void);
 bool director_pose_started(unsigned entity);
+// Someone who walks or fights isn't idling: the idle pose starts over afterwards.
+void director_hold_pose(unsigned entity,bool hold);
 void director_resume_pose(unsigned entity,bool started);
 void director_set_health(unsigned id,float hp);
 void director_hit(unsigned entity,float damage);

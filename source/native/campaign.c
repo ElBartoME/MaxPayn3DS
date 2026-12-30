@@ -1853,6 +1853,7 @@ static void simulate_actors(Player *p,float dt) {
             actor_step(&actor->animation,IDLE,1,dt);
             finish_weapon_step(i,&actor->animation,previous_action);
             if(!loading && actor->animation.action==IDLE){
+                director_hold_pose(i,false);
                 actor->animation.scripted=st->custom_pose;
                 actor->animation.script_time=st->pose_seconds;
             }
@@ -2059,7 +2060,9 @@ static void simulate_actors(Player *p,float dt) {
                 hud_dirty=true;
             }
         }
-        actor->animation.scripted=(moving || engaging || dodging || actor->animation.action==RELOAD)?0:st->custom_pose;
+        bool busy=moving || engaging || dodging || actor->animation.action==RELOAD;
+        director_hold_pose(i,busy);
+        actor->animation.scripted=busy?0:st->custom_pose;
         actor->animation.script_time=st->pose_seconds;
         float dx=st->position.x-previous.x,dz=st->position.z-previous.z;
         if(previous_room==st->room){
