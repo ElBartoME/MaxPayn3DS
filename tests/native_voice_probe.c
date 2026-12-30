@@ -142,8 +142,12 @@ static void verify_noise_ranges(void){
     for(unsigned i=1;i<sizeof noise_ranges/sizeof *noise_ranges;i++)assert(strcmp(noise_ranges[i-1].key,noise_ranges[i].key)<0);
     Record washer={.key="dynamic/washing_machine_running",.gain=1,.flags=3},cola={.key="dynamic/coke_machine_hum_loop",.gain=.5f,.flags=3};
     Record shot={.key="dynamic/washing_machine_running",.gain=1,.flags=2},other={.key="dynamic/unknown_loop",.gain=1,.flags=3};
-    Emitter e={0};noise_range(&e,&washer);assert(fabsf(e.full-.7f)<1e-6f && e.end==15 && fabsf(e.level-1)<1e-6f);
-    e=(Emitter){0};noise_range(&e,&cola);assert(e.end==20 && fabsf(.5f*e.level-.315f)<.001f);
+    for(unsigned i=1;i<sizeof named_volumes/sizeof *named_volumes;i++)assert(strcmp(named_volumes[i-1].key,named_volumes[i].key)<0);
+    // A bank that already knows the volume keeps it, and nothing is above full.
+    Record gun={.key="weapons/shoot_beretta",.gain=1},known={.key="weapons/shoot_beretta",.gain=.5f},loud={.key="ambient/ac_hum_loop",.gain=1.5f},tune={.key="music/action",.gain=1};
+    assert(fabsf(heard_volume(&gun)-.427f)<.001f && fabsf(heard_volume(&known)-.315f)<.001f && heard_volume(&loud)==1 && heard_volume(&tune)==1);
+    Emitter e={0};noise_range(&e,&washer);assert(fabsf(e.full-.7f)<1e-6f && e.end==15);
+    e=(Emitter){0};noise_range(&e,&cola);assert(e.end==20 && fabsf(heard_volume(&cola)-.315f)<.001f);
     e=(Emitter){0};noise_range(&e,&shot);assert(!e.end);noise_range(&e,&other);assert(!e.end);
 }
 static void verify_rare_sounds(void){

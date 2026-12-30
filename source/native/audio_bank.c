@@ -8,11 +8,12 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "named_volumes.h"
 #include "noise_ranges.h"
 #include <string.h>
 enum { FIRST_CHANNEL=4,VOICE_COUNT=12,SAMPLES=2048,BUFFERS=3 };
 typedef struct {char key[80];uint32_t at,bytes;float gain;uint32_t flags;} Record;
-typedef struct {unsigned owner,room;Point position;bool spatial,follow;uint8_t bone;bool carries;float full,end,level;} Emitter;
+typedef struct {unsigned owner,room;Point position;bool spatial,follow;uint8_t bone;bool carries;float full,end;} Emitter;
 typedef struct {
     const Record *clip;Emitter emitter;
     double start;
@@ -102,6 +103,14 @@ static float heading;
 static bool ready,paused;
 static float effect_rate=1;
 _Static_assert(sizeof(Record)==96,"Audio bank record");
+// The original turns a volume into a third of 10000 hundredths of a decibel for
+// each factor of ten, and full volume is the limit. A half is heard as .31.
+static float heard_volume(const Record *r){
+    unsigned lo=0,hi=sizeof named_volumes/sizeof *named_volumes;float volume=r->gain;
+    while(lo<hi){unsigned mid=(lo+hi)/2;if(strcmp(named_volumes[mid].key,r->key)<0)lo=mid+1;else hi=mid;}
+    if(volume==1 && lo<sizeof named_volumes/sizeof *named_volumes && !strcmp(named_volumes[lo].key,r->key))volume=named_volumes[lo].volume;
+    return volume>0?fminf(1,powf(volume,5/3.f)):0;
+}
 bool bank_open(void) {
     bank=campaign_file("audio.bank");if(!bank)return false;
     char magic[4];
@@ -113,6 +122,7 @@ bool bank_open(void) {
         Record *r=records+i;
         if(!memchr(r->key,0,sizeof r->key) || !r->bytes || (r->bytes&1) || size<0 || r->at>(unsigned long)size ||
            r->bytes>(unsigned long)size-r->at || (i && strcmp(r[-1].key,r->key)>0)) goto fail;
+        r->gain=heard_volume(r);
     }
     voice_languages=0;
     for(unsigned i=0;i<record_count;i++){
@@ -201,15 +211,13 @@ static unsigned sound_bone(const char *name){
 // the scream upstairs in the prologue. The recordings are already muffled.
 enum { SCRIPT_REACH=40 };
 // The original hands both ranges to DirectSound: a noise fades with full/distance
-// and is not heard beyond the end. Its volumes are steeper as well, a third of
-// 10000 hundredths of a decibel for each factor of ten.
+// and is not heard beyond the end.
 static void noise_range(Emitter *e,const Record *r){
     if(!(r->flags&1))return;
     unsigned lo=0,hi=sizeof noise_ranges/sizeof *noise_ranges;
     while(lo<hi){unsigned mid=(lo+hi)/2;if(strcmp(noise_ranges[mid].key,r->key)<0)lo=mid+1;else hi=mid;}
-    if(lo==sizeof noise_ranges/sizeof *noise_ranges || strcmp(noise_ranges[lo].key,r->key) || r->gain<=0)return;
+    if(lo==sizeof noise_ranges/sizeof *noise_ranges || strcmp(noise_ranges[lo].key,r->key))return;
     e->full=noise_ranges[lo].full;e->end=noise_ranges[lo].end;
-    e->level=fminf(1,powf(r->gain,5/3.f))/r->gain;
 }
 static bool sound_levels(const Emitter *e,float *pan,float *attenuation){
     *pan=0;*attenuation=1;
@@ -231,7 +239,7 @@ static bool sound_levels(const Emitter *e,float *pan,float *attenuation){
     float dx=apparent.x-listener.x,dz=apparent.z-listener.z;
     *pan=(cosf(heading)*dx-sinf(heading)*dz)/fmaxf(1,hypotf(dx,dz));
     if(e->end>0){
-        *attenuation=e->level*(distance>e->full?e->full/distance:1);
+        *attenuation=distance>e->full?e->full/distance:1;
         return distance<=e->end;
     }
     *attenuation=1/(1+.13f*distance);return true;
@@ -462,18 +470,18 @@ void bank_impact_sound(unsigned owner,unsigned room,Point point,const char *key,
     char sound[80];snprintf(sound,sizeof sound,"%s/%s",key,material);
     if(!strcmp(material,"default") || !find_clip(sound))snprintf(sound,sizeof sound,"%s",key);
     char *name=strchr(sound,'/');if(!name)return;
-    *name++=0;effect((Emitter){owner,room,point,true,false,0,false,0,0,0},sound,name,true);
+    *name++=0;effect((Emitter){owner,room,point,true,false,0,false,0,0},sound,name,true);
 }
 void bank_scene_sound(unsigned owner,const char *group,const char *name,Point pos,bool follow,bool force_spatial){
     bank_attached_sound(owner,group,name,pos,follow,force_spatial,"");
 }
 void bank_attached_sound(unsigned owner,const char *group,const char *name,Point pos,bool follow,bool force_spatial,const char *bone){
     if(owner>=director.count)return;
-    effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone),false,0,0,0},group,name,force_spatial);
+    effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone),false,0,0},group,name,force_spatial);
 }
 void bank_script_sound(unsigned owner,const char *group,const char *name,Point pos,bool follow,bool force_spatial,const char *bone){
     if(owner>=director.count)return;
-    effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone),true,0,0,0},group,name,force_spatial);
+    effect((Emitter){owner,director.state[owner].room,pos,true,follow,sound_bone(bone),true,0,0},group,name,force_spatial);
 }
 // A loop with a place in the level, one without, or the level's music. The music
 // always has an entry, with an empty name for silence and its sample in pos.x.
@@ -523,7 +531,7 @@ bool bank_restore_ambient(const void *data,size_t bytes,bool *knows_music){
             continue;
         }
         if(r && (r->flags&1)){
-            Emitter e={s.owner,s.room,s.pos,s.kind==SAVED_PLACED,s.follow!=0,s.bone,false,0,0,0};
+            Emitter e={s.owner,s.room,s.pos,s.kind==SAVED_PLACED,s.follow!=0,s.bone,false,0,0};
             if(e.spatial)noise_range(&e,r);
             restored[used++]=(SceneSound){.clip=r,.emitter=e,.start=now,.token=token()};
         }
