@@ -1425,7 +1425,11 @@ void director_character_contacts(void) {
                     inside=campaign_bounds_capsule(prop,p,height,model->radius);
                 } else inside=trigger_capsule(p,height,model->radius,q,director.def[id].radius);
             } else if(inside && prop!=DIRECTOR_NONE) inside=campaign_bounds_character(prop,p,1.65f);
-            else if(inside) inside=trigger_contact(p,q,director.def[id].radius);
+            // Stunt doubles are placed for the original's contact with the whole
+            // body. On the elevated train the ramp that throws them across to
+            // the roof waits for a sensor their chest alone passes by.
+            else if(inside) inside=trigger_contact(p,q,director.def[id].radius) ||
+                (!director.controls && trigger_capsule(p,1.8f,.31f,q,director.def[id].radius));
             if(inside && !(*byte&mask)) {
                 *byte|=mask;prog.activator=actor;
                 director_event(id,EV_ENTITY,prop==DIRECTOR_NONE?"t_activate":"do_charactercollides");

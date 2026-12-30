@@ -50,6 +50,10 @@ int main(int argc,char **argv){
     // Retain the bridge regression: the kill sphere below its deck does not
     // gain the capsule extension, and still detects a genuine fall.
     assert(!trigger_contact((Point){-27.375f,-2.1f,2.48255f},(Point){-27.375f,-8.74985f,2.48255f},6));
+    // The stunt double on the elevated train rolls past the sensor of the ramp.
+    // His chest misses it, his body touches it.
+    Point double_at={-28,7.26f,8.55f},ramp={-28,6,7.5f};
+    assert(!trigger_contact(double_at,ramp,1) && trigger_capsule(double_at,1.8f,.31f,ramp,1));
     assert(trigger_contact((Point){-27.375f,-7.f,2.48255f},(Point){-27.375f,-8.74985f,2.48255f},6));
     unsigned contacts=0,relays=0,doors=0;
     for(int stage=2;stage<argc;stage++){
