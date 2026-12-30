@@ -1985,7 +1985,8 @@ static void simulate_actors(Player *p,float dt) {
         if(moving)actor->body.crouched=false;
         if(styles[i].turning){
             float left=remainderf(styles[i].arrival_yaw-st->yaw,6.2831853f),turn=6.f*dt;
-            if(moving || dodging || flying || st->hostile || st->target<director.count)styles[i].turning=false;
+            // The last step to the waypoint can fall in the frame that starts the turn.
+            if(dodging || flying || st->hostile || st->target<director.count)styles[i].turning=false;
             else{
                 st->yaw=remainderf(st->yaw+fmaxf(-turn,fminf(turn,left)),6.2831853f);
                 styles[i].turning=fabsf(left)>turn;
