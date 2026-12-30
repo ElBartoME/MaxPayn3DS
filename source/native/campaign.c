@@ -645,6 +645,7 @@ typedef struct {
     ActorTimeline timeline;
     const char *weapon_effect[2]; // Runtime only; beyond the compatible save prefix.
     bool dodge_queued,corpse_checked;
+    bool beside; // Has walked up to Max and waits there until he moves on.
     bool turning;float arrival_yaw; // Where a waypoint faces: whoever is sent there turns that way.
     uint8_t death; // The death that gait[FALL] was chosen for.
     CorpseTilt tilt;Player tilted;bool tilt_done;
@@ -1798,6 +1799,12 @@ static void move_corpse(unsigned id,Player *body,float dt,float start,float adva
     if(cross_actor(id,e->position,&body->position))body->yaw=e->yaw;
     e->position=body->position;
 }
+static bool person_in_reach(const EntityState *from,Point to,float distance){
+    if(from->room!=campaign_room_id() || distance<.01f)return from->room==campaign_room_id();
+    Point eye=from->position;eye.y+=1.3f;to.y+=1.3f;
+    float dy=to.y-eye.y,length=hypotf(distance,dy);Hit wall;
+    return !scene_trace(eye,(Point){(to.x-eye.x)/length,dy/length,(to.z-eye.z)/length},length,&wall);
+}
 static void simulate_actors(Player *p,float dt) {
     for(unsigned i=1;i<director.count;i++) {
         const EntityDef *d=director.def+i;EntityState *st=director.state+i;
@@ -1941,6 +1948,15 @@ static void simulate_actors(Player *p,float dt) {
             bool mob=!strcmp(ai,"mobstercombat"),merc=!strcmp(ai,"merccombat"),merc_def=!strcmp(ai,"merccombatdefensive");
             float close_range=mob?4.f:merc?6.4f:merc_def?8.f:!strcmp(ai,"mobstercombatdefensive")?7.2f:6.f;
             float stop=destination==victim && st->hostile?(melee?1.1f:close_range):.18f;
+            // The original counts a walk to a person as done with two points of
+            // the path left. They are half a metre to a metre apart.
+            bool beside=styles[i].beside;styles[i].beside=false;
+            if(!destination && !st->hostile && !styles[i].rat && to->room==st->room && fabsf(dy)<1.5f){
+                float reach=beside?1.7f:1.2f;
+                if(distance<reach && person_in_reach(st,target,distance)){
+                    stop=reach;styles[i].beside=true;
+                }
+            }
             // MobsterCombat_BackAway and MercCombat_CloseCombat_CrouchAndDodge
             // are separate Xbox substates. Leave authored movement orders in control.
             bool close=destination==victim && st->hostile && st->target==DIRECTOR_NONE && !melee &&
