@@ -707,7 +707,7 @@ int main(int argc,char **argv){
         // or on his side of a wall that his hand reaches through.
         assert(open_fixture());director.exits[0]=true;ground=false;wall_x=3;
         assert(combat_throw("molotov",0,0,(Point){0,1.4f,.8f},(Point){0,1.4f,1.3f},(Point){0,0,1}));
-        assert(campaign_projectiles[0].room==1 && fabsf(campaign_projectiles[0].position.x-.3f)<.001f &&
+        assert(campaign_projectiles[0].room==1 && fabsf(campaign_projectiles[0].position.x-.3f)<.003f &&
                campaign_projectiles[0].velocity.x>8);
         for(unsigned i=0;i<30 && !campaign_projectiles[0].exploding;i++)combat_tick(1.f/60,&fx);
         assert(campaign_projectiles[0].exploding && campaign_projectiles[0].position.x<3);

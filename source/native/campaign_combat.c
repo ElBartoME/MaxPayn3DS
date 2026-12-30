@@ -576,8 +576,13 @@ static void follow_hand(unsigned owner,bool large,unsigned *room,Point chest,Poi
     if(arm<=.001f)return;
     RayPath path={.room=*room,.start=chest,.direction=along((Point){0},reach,1/arm),.aim=*forward,
         .large=large,.geometry_only=true};
-    bool struck=cast_path(&path,arm,owner,0,false);
-    *hand=struck?along(path.hit.point,path.hit.normal,.03f):path.hit.point;
+    // Two more millimetres keep a hand exactly at an opening out of its plane.
+    bool struck=cast_path(&path,arm+.002f,owner,0,false);
+    *hand=path.hit.point;
+    if(struck){
+        // Back along the arm too: beside a door frame another wall is just as near.
+        *hand=along(along(*hand,path.direction,-fminf(.02f,path.hit.distance)),path.hit.normal,.03f);
+    }
     *room=path.room;*forward=path.aim;
 }
 bool combat_throw(const char *name,unsigned owner,unsigned room,Point chest,Point hand,Point forward){
