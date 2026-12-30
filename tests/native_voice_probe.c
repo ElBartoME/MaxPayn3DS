@@ -3,7 +3,8 @@
 #include "../source/native/audio_bank.c"
 Director director;
 UiSettings ui_settings={.volume=4,.music=3};
-FILE *campaign_file(const char *name){return fopen(name,"rb");}
+static FILE *own_hits; // Never the real file of the game folder this runs in.
+FILE *campaign_file(const char *name){return strcmp(name,"max_hits.bank")?fopen(name,"rb"):own_hits;}
 void director_pose(unsigned id,Point *p,Point *forward,Point *up){(void)id;(void)forward;(void)up;if(p)*p=(Point){0};}
 bool campaign_bone_frame(unsigned id,const char *bone,Point *p,Point *direction,Point *vertical){
     (void)direction;(void)vertical;
@@ -155,7 +156,35 @@ static void verify_rare_sounds(void){
     assert(abs((int)happens("debris/metal_plate_crash")-20)<=2);
     assert(happens("enemy/junkie_alert")==100 && happens("enemy/mobster_noise")==100);
 }
+// Max groans with his own voice, others keep the mobsters', and without the extra
+// file nothing changes. Leaving a level must not lose the clips.
+static void verify_own_hits(void){
+    static Record known[2]={{.key="characters/zz",.at=9000,.bytes=4,.gain=1},{.key="enemy/mobster_gethit",.at=9004,.bytes=4,.gain=1}};
+    EntityState entities[2]={0};director.state=entities;director.count=2;
+    Emitter max={.owner=0},goon={.owner=1};
+    records=malloc(sizeof known);assert(records);memcpy(records,known,sizeof known);record_count=2;
+    add_hits();
+    assert(record_count==2 && !strcmp(hit_voice(&max,"enemy/mobster_gethit"),"enemy/mobster_gethit"));
+    Record own[2]={{.key="characters/max_gethit",.at=8+192,.bytes=4,.gain=.5f,.flags=2},
+                   {.key="characters/max_gethit_wounded",.at=8+196,.bytes=4,.gain=.5f,.flags=2}};
+    FILE *file=own_hits=tmpfile();assert(file);uint32_t count=2;
+    fwrite("MPA1",4,1,file);fwrite(&count,4,1,file);fwrite(own,sizeof own,1,file);fwrite("abcdefgh",8,1,file);
+    add_hits();own_hits=NULL;assert(record_count==4);
+    for(unsigned i=1;i<record_count;i++)assert(strcmp(records[i-1].key,records[i].key)<0);
+    prefixes=calloc(record_count,sizeof *prefixes);assert(prefixes);keep_hits();
+    for(unsigned pass=0;pass<2;pass++,bank_clear()){
+        const Record *r=find_clip(hit_voice(&max,"enemy/mobster_gethit"));
+        assert(r && !strcmp(r->key,"characters/max_gethit"));
+        Voice voice={.clip=r};char pcm[4];assert(read_voice(&voice,pcm,4)==4 && !memcmp(pcm,"abcd",4));
+    }
+    entities[0].wounded=true;assert(!strcmp(hit_voice(&max,"enemy/mobster_gethit"),"characters/max_gethit_wounded"));
+    assert(!strcmp(hit_voice(&goon,"enemy/mobster_gethit"),"enemy/mobster_gethit"));
+    assert(!strcmp(hit_voice(&max,"enemy/merc_gethit"),"enemy/merc_gethit"));
+    free(prefixes);prefixes=NULL;free(records);records=NULL;record_count=0;free(hits);hits=NULL;
+    director=(Director){0};
+}
 int main(void){
+    verify_own_hits();
     verify_rare_sounds();
     verify_noise_ranges();
     verify_resident_loop();

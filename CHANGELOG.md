@@ -29,6 +29,7 @@
 - Flash the lower screen red when Max is hit, stronger and longer for heavier hits as in the PC game.
 - Lay dropped guns flat on the floor. They kept the angle of their last tumble, which left shotguns half in the ground.
 - Turn characters at the speed the original gives them when they set off in another direction or aim at a marker, instead of at once. In Part I, Chapter 7 Vinnie snapped round as he shot at Max and again as he ran.
+- Let Max groan with his own voice when he is hit. The game has these recordings but plays the mobsters' for him. They are in `max_hits.bank` in the `campaign` folder; without that file nothing changes.
 
 ## 0.4.7 — 2026-12-28
 

@@ -111,6 +111,33 @@ static float heard_volume(const Record *r){
     if(volume==1 && lo<sizeof named_volumes/sizeof *named_volumes && !strcmp(named_volumes[lo].key,r->key))volume=named_volumes[lo].volume;
     return volume>0?fminf(1,powf(volume,5/3.f)):0;
 }
+// Max's own hit recordings. No sound script mentions them, so they are in a small
+// file of their own that a converted game can also get later. They stay in memory.
+enum { RESIDENT=0x2000, HITS_LIMIT=512*1024, HITS_MAX=16 };
+static uint8_t *hits;
+static void add_hits(void){
+    FILE *file=campaign_file("max_hits.bank");if(!file)return;
+    long size=fseek(file,0,SEEK_END)?0:ftell(file);uint32_t count=0;
+    if(size>8 && size<=HITS_LIMIT && !fseek(file,0,SEEK_SET) && (hits=malloc(size)) && fread(hits,1,size,file)==(size_t)size && !memcmp(hits,"MPA1",4))
+        memcpy(&count,hits+4,4);
+    fclose(file);
+    bool fits=count && count<=HITS_MAX && 8+count*sizeof(Record)<=(size_t)size;
+    Record *grown=fits?realloc(records,(record_count+count)*sizeof(Record)):NULL;
+    if(!grown){free(hits);hits=NULL;return;}
+    records=grown;
+    for(unsigned i=0;i<count;i++){
+        Record r;memcpy(&r,hits+8+i*sizeof r,sizeof r);
+        if(!memchr(r.key,0,sizeof r.key) || !r.bytes || (r.bytes&1) || (r.at&1) || r.at>(uint32_t)size || r.bytes>(uint32_t)size-r.at)continue;
+        r.gain=heard_volume(&r);r.flags=2|RESIDENT;
+        unsigned at=record_count++;
+        while(at && strcmp(records[at-1].key,r.key)>0){records[at]=records[at-1];at--;}
+        records[at]=r;
+    }
+}
+static void keep_hits(void){
+    if(hits)for(unsigned i=0;i<record_count;i++)
+        if(records[i].flags&RESIDENT)prefixes[i]=(CachedAudio){hits+records[i].at,records[i].bytes,false};
+}
 bool bank_open(void) {
     bank=campaign_file("audio.bank");if(!bank)return false;
     char magic[4];
@@ -124,6 +151,7 @@ bool bank_open(void) {
            r->bytes>(unsigned long)size-r->at || (i && strcmp(r[-1].key,r->key)>0)) goto fail;
         r->gain=heard_volume(r);
     }
+    add_hits();
     voice_languages=0;
     for(unsigned i=0;i<record_count;i++){
         if(records[i].flags&VOICE_RU)voice_languages|=1;
@@ -134,6 +162,7 @@ bool bank_open(void) {
     ready=true;
     prefixes=calloc(record_count,sizeof(*prefixes));
     if(!prefixes)goto fail;
+    keep_hits();
     for(unsigned i=0;i<VOICE_COUNT;i++){
         voices[i].samples=linearAlloc(SAMPLES*BUFFERS*sizeof(int16_t));
         voices[i].read_ahead=malloc(READ_AHEAD);reads[i].data=malloc(READ_AHEAD);
@@ -164,6 +193,7 @@ void bank_clear(void) {
     if(prefixes){
         for(unsigned i=0;i<record_count;i++)if(prefixes[i].owner)free(prefixes[i].data);
         memset(prefixes,0,record_count*sizeof(*prefixes));
+        keep_hits();
     }
     prefix_bytes=0;
 }
@@ -180,7 +210,7 @@ void bank_close(void) {
     }
     if(ready) ndspExit();
     if(bank) fclose(bank);
-    free(prefixes);prefixes=NULL;free(records);bank=NULL;records=NULL;record_count=0;voice_languages=0;ready=paused=false;
+    free(prefixes);prefixes=NULL;free(hits);hits=NULL;free(records);bank=NULL;records=NULL;record_count=0;voice_languages=0;ready=paused=false;
 }
 static const Record *find_clip(const char *key) {
     unsigned lo=0,hi=record_count;
@@ -433,10 +463,17 @@ static bool sound_happens(const char *key){
     for(unsigned i=0;i<sizeof rare/sizeof *rare;i++)if(!strcmp(rare[i].key,key))return rand()%100<(int)rare[i].percent;
     return true;
 }
+// The original lets Max groan with the mobsters' voices when he is hit.
+static const char *hit_voice(const Emitter *e,const char *key){
+    if(e->owner || !hits || strcmp(key,"enemy/mobster_gethit"))return key;
+    const EntityState *max=director.state;
+    const char *own=max->wounded || max->force_wounded?"characters/max_gethit_wounded":"characters/max_gethit";
+    return find_clip(own)?own:key;
+}
 static void effect(Emitter e,const char *group,const char *name,bool force_spatial) {
     if(!ready)return;
     char key[80];if(snprintf(key,sizeof key,"%s/%s",group,name)>=(int)sizeof key)return;
-    const Record *r=find_clip(key);if(!r || !sound_happens(key))return;
+    const Record *r=find_clip(hit_voice(&e,key));if(!r || !sound_happens(key))return;
     e.spatial=e.spatial && (force_spatial || (r->flags&2));
     e.carries=e.carries && !(r->flags&1);
     if(e.spatial){

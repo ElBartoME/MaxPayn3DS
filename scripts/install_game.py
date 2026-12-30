@@ -4,8 +4,10 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import ssl
+import struct
 import subprocess
 import sys
 import urllib.request
@@ -233,6 +235,30 @@ def validate_assets(native, campaign, locale, disc=None):
     validate(campaign)
 
 
+def pack_max_hits(disc, out):
+    """Max's own hit recordings. The game has them but plays the mobsters' for him."""
+    from xbox_disc import archive_root
+    folder = archive_root(disc)/'data/database/sounds/characters/max'
+    if not folder.is_dir(): return False
+    waves = {p.name.lower(): p for p in folder.iterdir()}
+    clips = []
+    for name in sorted(waves):
+        match = re.fullmatch(r'(max_gethit(?:_wounded)?)_\d+\.wav', name)
+        if not match: continue
+        pcm = subprocess.run(['ffmpeg','-nostdin','-v','error','-i',waves[name],'-ac','1','-ar','22050','-f','s16le','-'],
+                             stdout=subprocess.PIPE, check=True).stdout
+        clips.append(('characters/'+match[1], pcm))
+    if not clips: return False
+    clips.sort(key=lambda clip: clip[0])
+    offset = 8+96*len(clips); table = []
+    for key, pcm in clips:
+        table.append(struct.pack('<80sIIfI', key.encode(), offset, len(pcm), .5, 2)); offset += len(pcm)
+    temp = out.with_suffix('.partial')
+    temp.write_bytes(struct.pack('<4sI', b'MPA1', len(clips))+b''.join(table)+b''.join(pcm for _, pcm in clips))
+    temp.replace(out)
+    return True
+
+
 def copy_campaign(files, target):
     """Write a campaign folder, complete or not at all."""
     stage = target.with_name(target.name+'.partial')
@@ -358,6 +384,7 @@ def main(argv=None):
                     status=process.wait()
             if status: raise RuntimeError(label+' failed. See .installer/install.log; rerun the installer to resume.')
             marker.write_text('ok\n')
+    pack_max_hits(disc, campaign/'max_hits.bank')
     output = package_prepared(root, native, campaign, root/'installed/3ds/maxpayne', locale, disc)
     print('\nReady! Copy the 3ds folder from '+str(output.parents[1])+' to the ROOT of your SD card.\n'
           'Keep your saves and settings on the SD card.\n'
