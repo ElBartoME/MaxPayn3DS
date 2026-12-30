@@ -138,6 +138,14 @@ static unsigned happens(const char *key){
     unsigned n=0;for(unsigned i=0;i<20000;i++)n+=sound_happens(key);
     return (n+100)/200;
 }
+static void verify_noise_ranges(void){
+    for(unsigned i=1;i<sizeof noise_ranges/sizeof *noise_ranges;i++)assert(strcmp(noise_ranges[i-1].key,noise_ranges[i].key)<0);
+    Record washer={.key="dynamic/washing_machine_running",.gain=1,.flags=3},cola={.key="dynamic/coke_machine_hum_loop",.gain=.5f,.flags=3};
+    Record shot={.key="dynamic/washing_machine_running",.gain=1,.flags=2},other={.key="dynamic/unknown_loop",.gain=1,.flags=3};
+    Emitter e={0};noise_range(&e,&washer);assert(fabsf(e.full-.7f)<1e-6f && e.end==15 && fabsf(e.level-1)<1e-6f);
+    e=(Emitter){0};noise_range(&e,&cola);assert(e.end==20 && fabsf(.5f*e.level-.315f)<.001f);
+    e=(Emitter){0};noise_range(&e,&shot);assert(!e.end);noise_range(&e,&other);assert(!e.end);
+}
 static void verify_rare_sounds(void){
     assert(abs((int)happens("enemy/junkie_noise")-40)<=2);
     assert(abs((int)happens("debris/metal_plate_crash")-20)<=2);
@@ -145,6 +153,7 @@ static void verify_rare_sounds(void){
 }
 int main(void){
     verify_rare_sounds();
+    verify_noise_ranges();
     verify_resident_loop();
     verify_spatial_stops();
     verify_interludes();

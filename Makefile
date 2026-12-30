@@ -60,7 +60,7 @@ build/host/test-native-nav: tests/test_native_nav.c source/native/campaign_nav.c
 	@mkdir -p build/host
 	$(CC_HOST) $(HOST_FLAGS) tests/test_native_nav.c -lm -o $@
 
-build/host/test-native-voice: tests/native_voice_probe.c source/native/audio_bank.c source/native/audio_bank.h source/native/ui.h
+build/host/test-native-voice: tests/native_voice_probe.c source/native/audio_bank.c source/native/audio_bank.h source/native/noise_ranges.h source/native/ui.h
 	@mkdir -p build/host
 	$(CC_HOST) -std=c11 -O2 -Wall -Wextra -Werror -pthread -Itests/audio_host -Isource/native tests/native_voice_probe.c -lm -o $@
 
